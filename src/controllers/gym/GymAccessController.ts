@@ -138,20 +138,20 @@ export const gymAccessController = {
         });
     }),
 
-    sync: agent(async (_req, res) => {
+    sync: agent(async (req, res) => {
         const { organizationId, deviceId } = req.accessAgent!;
         await new GymAccessDeviceService().heartbeat(organizationId, deviceId);
         const snapshot = await new GymAccessCredentialService().buildSyncSnapshot(organizationId);
         return res.json(snapshot);
     }),
 
-    heartbeat: agent(async (_req, res) => {
+    heartbeat: agent(async (req, res) => {
         const { organizationId, deviceId } = req.accessAgent!;
         await new GymAccessDeviceService().heartbeat(organizationId, deviceId);
         return res.json({ ok: true, at: new Date().toISOString() });
     }),
 
-    pendingEnrollments: agent(async (_req, res) => {
+    pendingEnrollments: agent(async (req, res) => {
         const { organizationId, deviceId } = req.accessAgent!;
         await new GymAccessDeviceService().heartbeat(organizationId, deviceId);
         const enrollments = await new GymAccessCredentialService().listPendingEnrollments(organizationId, deviceId);
