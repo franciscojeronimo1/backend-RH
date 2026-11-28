@@ -76,8 +76,20 @@ import {
     createMembershipSchema,
     payPaymentSchema,
     createMembershipPlanSchema,
-    updateMembershipPlanSchema, importGymMembersSchema } from './schemas/gymSchema';
+    updateMembershipPlanSchema,
+    importGymMembersSchema,
+    accessValidateSchema,
+    createAccessDeviceSchema,
+    updateAccessDeviceSchema,
+    setMemberAccessPasswordSchema,
+    upsertMemberCardSchema,
+    fingerprintEnrollSchema,
+    setCredentialActiveSchema,
+    completeEnrollmentSchema,
+} from './schemas/gymSchema';
 import { gymController, gymCronHandler, gymPixWebhookHandler, mercadoPagoCallbackHandler } from './controllers/gym/GymController';
+import { gymAccessController } from './controllers/gym/GymAccessController';
+import { accessAgentMiddleware } from './middlewares/accessAgentMiddleware';
 import { requireGym, requireStandard, blockIfBillingExempt } from './middlewares/businessTypeMiddleware';
 
 const router = Router();
@@ -177,6 +189,24 @@ router.get("/gym/notifications", ...gymAuth, gymController.listNotifications);
 router.get("/gym/notifications/unread-count", ...gymAuth, gymController.unreadCount);
 router.post("/gym/notifications/read-all", ...gymAuth, gymController.markAllNotificationsRead);
 router.post("/gym/notifications/:id/read", ...gymAuth, gymController.markNotificationRead);
+// Catracas e credenciais (painel)
+router.get("/gym/access/devices", ...gymAuth, gymAccessController.listDevices);
+router.post("/gym/access/devices", ...gymAdmin, validateSchema(createAccessDeviceSchema), gymAccessController.createDevice);
+router.patch("/gym/access/devices/:deviceId", ...gymAdmin, validateSchema(updateAccessDeviceSchema), gymAccessController.updateDevice);
+router.post("/gym/access/devices/:deviceId/rotate-token", ...gymAdmin, gymAccessController.rotateDeviceToken);
+router.get("/gym/access/logs", ...gymAuth, gymAccessController.listAccessLogs);
+router.get("/gym/members/:memberId/credentials", ...gymAuth, gymAccessController.listMemberCredentials);
+router.post("/gym/members/:memberId/credentials/password/rotate", ...gymAuth, gymAccessController.rotateMemberPassword);
+router.put("/gym/members/:memberId/credentials/password", ...gymAuth, validateSchema(setMemberAccessPasswordSchema), gymAccessController.setMemberPassword);
+router.post("/gym/members/:memberId/credentials/card", ...gymAuth, validateSchema(upsertMemberCardSchema), gymAccessController.upsertMemberCard);
+router.post("/gym/members/:memberId/credentials/fingerprint/enroll", ...gymAuth, validateSchema(fingerprintEnrollSchema), gymAccessController.requestFingerprint);
+router.patch("/gym/access/credentials/:credentialId", ...gymAuth, validateSchema(setCredentialActiveSchema), gymAccessController.setCredentialActive);
+// Agente local na academia (token do equipamento, não login de usuário)
+router.post("/gym/access/validate", accessAgentMiddleware, validateSchema(accessValidateSchema), gymAccessController.validate);
+router.get("/gym/access/sync", accessAgentMiddleware, gymAccessController.sync);
+router.post("/gym/access/heartbeat", accessAgentMiddleware, gymAccessController.heartbeat);
+router.get("/gym/access/enrollments/pending", accessAgentMiddleware, gymAccessController.pendingEnrollments);
+router.post("/gym/access/enrollments/:enrollmentId/complete", accessAgentMiddleware, validateSchema(completeEnrollmentSchema), gymAccessController.completeEnrollment);
 
 // ========== Rotas PREMIUM (exigem plano premium) ==========
 // Usuários - criar staff e deletar (PREMIUM)

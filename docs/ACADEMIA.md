@@ -27,8 +27,12 @@ UPDATE "Organization" SET "businessType" = 'GYM', "billingExempt" = true WHERE i
 - `AccessEvent`: toda passagem (check-in manual da recepção ou catraca), com método
   (`MANUAL`/`PASSWORD`/`FINGERPRINT`/`CARD`), sentido e resultado (liberado/negado + motivo).
   Presença = evento `GRANTED` + `IN`.
-- `AccessDevice`: catraca / leitor biométrico; o agente local vai se autenticar com uma chave (só o hash é salvo).
-- `MemberCredential`: digital (template/ID no leitor), cartão ou senha extra do aluno.
+- `AccessDevice`: catraca / leitor biométrico; o agente local autentica com token (`apiKeyHash` = SHA-256).
+  Campos: `brand`, `host`, `port`, `mode`, `supportedCredentialTypes`, `lastSeenAt`.
+- `MemberCredential`: senha, cartão, digital (`template` criptografável), facial (reservado). Único por
+  `(organizationId, type, identifier)` para PASSWORD/CARD. A senha legada em `Member.accessCode` é espelhada
+  em `MemberCredential` PASSWORD na migração e no cadastro.
+- `CredentialEnrollRequest`: fila de cadastro de digital (front pede → agente conclui via API).
 - `GymSettings` e `Notification`: regras automáticas e avisos.
 - Aluno nunca é apagado: `DELETE /gym/members/:id` só desativa (`INACTIVE`, motivo `MANUAL`) e preserva o
   histórico. No banco, as FKs de matrículas, mensalidades, acessos, credenciais e avisos para `Member` são
@@ -157,6 +161,24 @@ conta dela. Sem conta conectada o Pix fica desligado (`pixEnabled: false`; o bot
 - `npm test` cobre criptografia, state assinado, PKCE, URL de autorização, troca/renovação de token (fetch mockado),
   assinatura do webhook e decisão de baixa.
 
+## Catraca (API + agente)
+
+### Painel (JWT de usuário)
+- `GET/POST /gym/access/devices`, `PATCH ...`, `POST .../rotate-token`
+- `GET /gym/members/:id/credentials`, senha/cartão/digital, `GET /gym/access/logs`
+- `GymSettings.accessPassbackMinutes`, `accessBlockOnOverdue`
+
+### Agente local (`Authorization: Bearer <token do equipamento>`)
+- `POST /gym/access/validate` — `{ credentialType, value }` → `{ allow, message, ... }`
+- `GET /gym/access/sync` — cache offline
+- `POST /gym/access/heartbeat` — `lastSeenAt`
+- `GET /gym/access/enrollments/pending`, `POST /gym/access/enrollments/:id/complete`
+
+Projeto exemplo: `D:\programas\access-agent` (driver Topdata stub; integrar EasyInner na recepção).
+
+Migração: `20261128160000_gym_access_control`.
+
 ## Ainda não implementado
-- Agente local da catraca (C# x86 + EasyInner) e rotas de dispositivo; cadastro de digitais.
-- Bloqueio de inadimplente na catraca, importação do Secullum, cobrança por Pix.
+- Bridge real EasyInner (DLL) no agente Windows.
+- Criptografia AES do `template` biométrico via env dedicada (hoje armazena base64).
+- Reconhecimento facial (`FACE`).

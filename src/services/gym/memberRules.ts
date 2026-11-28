@@ -27,6 +27,8 @@ export interface GymRuleSettings {
 
 export const DEFAULT_GYM_SETTINGS: GymRuleSettings & {
     autoReactivateOnCheckIn: boolean;
+    accessPassbackMinutes: number;
+    accessBlockOnOverdue: boolean;
 } = {
     atRiskAfterDays: 7,
     inactiveAfterDays: 30,
@@ -36,6 +38,8 @@ export const DEFAULT_GYM_SETTINGS: GymRuleSettings & {
     deactivateOnPlanExpired: false,
     planExpiredGraceDays: 5,
     notifyAtRisk: true,
+    accessPassbackMinutes: 60,
+    accessBlockOnOverdue: true,
 };
 
 export interface MemberSnapshot {

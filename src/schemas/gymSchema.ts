@@ -14,6 +14,76 @@ export const updateGymSettingsSchema = z.object({
             deactivateOnPlanExpired: z.boolean().optional(),
             planExpiredGraceDays: days(0, 90).optional(),
             notifyAtRisk: z.boolean().optional(),
+            accessPassbackMinutes: days(1, 24 * 60).optional(),
+            accessBlockOnOverdue: z.boolean().optional(),
+        })
+        .strict(),
+});
+
+const credentialType = z.enum(['PASSWORD', 'CARD', 'FINGERPRINT', 'FACE']);
+
+export const accessValidateSchema = z.object({
+    body: z
+        .object({
+            credentialType,
+            value: z.string().min(1).max(512),
+        })
+        .strict(),
+});
+
+export const createAccessDeviceSchema = z.object({
+    body: z
+        .object({
+            name: z.string().trim().min(2).max(80),
+            brand: z.enum(['TOPDATA', 'CONTROLID', 'HENRY', 'GENERIC']).optional(),
+            model: z.string().trim().max(80).nullable().optional(),
+            connection: z.enum(['TCP', 'SERIAL', 'USB']).optional(),
+            host: z.string().trim().max(120).nullable().optional(),
+            port: z.number().int().min(1).max(65535).nullable().optional(),
+            mode: z.enum(['ONLINE', 'OFFLINE']).optional(),
+            supportedCredentialTypes: z.array(credentialType).optional(),
+            active: z.boolean().optional(),
+        })
+        .strict(),
+});
+
+export const updateAccessDeviceSchema = z.object({
+    body: createAccessDeviceSchema.shape.body.partial(),
+});
+
+export const setMemberAccessPasswordSchema = z.object({
+    body: z.object({ accessCode: z.string().min(4).max(8) }).strict(),
+});
+
+export const upsertMemberCardSchema = z.object({
+    body: z
+        .object({
+            cardNumber: z.string().min(1).max(64),
+            label: z.string().max(80).nullable().optional(),
+        })
+        .strict(),
+});
+
+export const fingerprintEnrollSchema = z.object({
+    body: z
+        .object({
+            fingerIndex: z.number().int().min(0).max(9).optional(),
+            label: z.string().max(80).nullable().optional(),
+            deviceId: z.string().uuid().optional(),
+        })
+        .strict(),
+});
+
+export const setCredentialActiveSchema = z.object({
+    body: z.object({ active: z.boolean() }).strict(),
+});
+
+export const completeEnrollmentSchema = z.object({
+    body: z
+        .object({
+            template: z.string().min(10),
+            deviceUserId: z.string().max(64).nullable().optional(),
+            identifier: z.string().max(64).nullable().optional(),
         })
         .strict(),
 });

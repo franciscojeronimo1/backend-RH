@@ -6,6 +6,7 @@ import { absenceBaseline } from './memberRules';
 import { diffCalendarDaysInAppTimezone, parseLocalDate } from '../../utils/dateUtils';
 import { addToYmd, dbDateToYmd, todayYmd, ymdToDbDate } from './gymDates';
 import { rethrowUnique } from './gymPrismaErrors';
+import { syncPasswordCredential } from './access/syncPasswordCredential';
 
 export type MemberFilter = 'ALL' | 'ACTIVE' | 'AT_RISK' | 'INACTIVE' | 'PLAN_EXPIRING' | 'PLAN_EXPIRED' | 'NO_PLAN';
 
@@ -192,6 +193,7 @@ class GymMembersService {
                 data: { ...this.toData(data), name: data.name.trim(), organizationId, accessCode },
                 select: memberDetailSelect,
             });
+            await syncPasswordCredential(organizationId, member.id, accessCode);
             return withComputed(member);
         } catch (error) {
             rethrowUnique(error, UNIQUE_MESSAGES);
@@ -228,6 +230,9 @@ class GymMembersService {
                 data: this.toData(data),
                 select: memberDetailSelect,
             });
+            if (data.accessCode !== undefined) {
+                await syncPasswordCredential(organizationId, id, member.accessCode);
+            }
             return withComputed(member);
         } catch (error) {
             rethrowUnique(error, UNIQUE_MESSAGES);

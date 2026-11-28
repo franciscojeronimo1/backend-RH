@@ -61,9 +61,10 @@ model Organization{
   memberships       Membership[]
   payments          Payment[]
   accessEvents      AccessEvent[]
-  accessDevices     AccessDevice[]
-  memberCredentials MemberCredential[]
-  notifications     Notification[]
+  accessDevices            AccessDevice[]
+  memberCredentials        MemberCredential[]
+  credentialEnrollRequests CredentialEnrollRequest[]
+  notifications            Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -208,9 +209,10 @@ model User{
   stockExits StockExit[]
 
   // Academia: o que este usuário (recepção) registrou
-  accessEventsRegistered AccessEvent[]
-  paymentsReceived       Payment[]
-  membershipsCreated     Membership[]
+  accessEventsRegistered   AccessEvent[]
+  paymentsReceived         Payment[]
+  membershipsCreated       Membership[]
+  credentialEnrollRequests CredentialEnrollRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -394,6 +396,43 @@ enum CredentialType {
   PASSWORD
   FINGERPRINT
   CARD
+  FACE
+}
+
+enum DeviceBrand {
+  TOPDATA
+  CONTROLID
+  HENRY
+  GENERIC
+}
+
+enum DeviceConnection {
+  TCP
+  SERIAL
+  USB
+}
+
+enum DeviceMode {
+  ONLINE
+  OFFLINE
+}
+
+/// Motivo estruturado quando o acesso é negado na catraca.
+enum AccessDenialCode {
+  OK
+  INADIMPLENTE
+  INATIVO
+  NAO_ENCONTRADO
+  FORA_DO_HORARIO
+  DUPLICADO
+  CREDENCIAL_INATIVA
+}
+
+enum CredentialEnrollStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  CANCELLED
 }
 
 enum AccessMethod {
@@ -426,6 +465,10 @@ model GymSettings {
   deactivateOnPlanExpired Boolean @default(false)
   planExpiredGraceDays    Int     @default(5)
   notifyAtRisk            Boolean @default(true)
+  /// Anti-passback: bloqueia nova entrada liberada dentro deste intervalo (minutos).
+  accessPassbackMinutes   Int     @default(60)
+  /// Bloqueia catraca se houver mensalidade vencida e não paga.
+  accessBlockOnOverdue    Boolean @default(true)
 
   lastEvaluatedAt DateTime?
 
@@ -462,11 +505,12 @@ model Member {
   planName      String?
   planExpiresAt DateTime? @db.Date
 
-  memberships   Membership[]
-  payments      Payment[]
-  accessEvents  AccessEvent[]
-  credentials   MemberCredential[]
-  notifications Notification[]
+  memberships              Membership[]
+  payments                 Payment[]
+  accessEvents             AccessEvent[]
+  credentials              MemberCredential[]
+  credentialEnrollRequests CredentialEnrollRequest[]
+  notifications            Notification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -572,15 +616,26 @@ model AccessDevice {
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   name       String
+  brand      DeviceBrand  @default(GENERIC)
   model      String?
+  connection DeviceConnection @default(TCP)
+  /// Endereço do equipamento (IP ou host serial/USB conforme conexão).
+  host       String?
+  port       Int?
+  /// Legado: copiado para host quando aplicável.
   ipAddress  String?
-  /// Hash (SHA-256) da chave usada pelo agente local. A chave em si nunca é guardada.
+  mode       DeviceMode   @default(ONLINE)
+  /// Tipos aceitos neste leitor (PASSWORD, CARD, FINGERPRINT, FACE).
+  supportedCredentialTypes CredentialType[] @default([PASSWORD, CARD, FINGERPRINT])
+
+  /// Hash (SHA-256) do token do agente local. O token em claro só é exibido na criação.
   apiKeyHash String?   @unique
   active     Boolean   @default(true)
   lastSeenAt DateTime?
 
-  accessEvents AccessEvent[]
-  credentials  MemberCredential[]
+  accessEvents             AccessEvent[]
+  credentials              MemberCredential[]
+  credentialEnrollRequests CredentialEnrollRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -607,7 +662,11 @@ model MemberCredential {
   template     String?
   /// Qual dedo (ex.: "indicador direito")
   label        String?
+  /// Índice do dedo no leitor (0–9), quando aplicável.
+  fingerIndex  Int?
   active       Boolean        @default(true)
+
+  enrollRequests CredentialEnrollRequest[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -615,6 +674,33 @@ model MemberCredential {
   @@unique([organizationId, type, identifier])
   @@index([memberId])
   @@index([deviceId, deviceUserId])
+}
+
+/// Pedido de cadastro biométrico (o agente local conclui a captura).
+model CredentialEnrollRequest {
+  id             String                 @id @default(uuid())
+  organizationId String
+  organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberId       String
+  member         Member                 @relation(fields: [memberId], references: [id], onDelete: NoAction)
+  deviceId       String?
+  device         AccessDevice?          @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  credentialId   String?
+  credential     MemberCredential?      @relation(fields: [credentialId], references: [id], onDelete: SetNull)
+  requestedById  String?
+  requestedBy    User?                  @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+
+  status      CredentialEnrollStatus @default(PENDING)
+  fingerIndex Int?
+  label       String?
+  errorMessage String?
+
+  completedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([organizationId, status])
+  @@index([memberId, status])
 }
 
 /// Passagem/presença: check-in manual da recepção ou evento da catraca.
@@ -629,9 +715,11 @@ model AccessEvent {
   userId         String?
   user           User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
 
-  method     AccessMethod
-  direction  AccessDirection @default(IN)
-  result     AccessResult    @default(GRANTED)
+  method          AccessMethod
+  direction       AccessDirection @default(IN)
+  result          AccessResult    @default(GRANTED)
+  credentialType  CredentialType?
+  denialCode      AccessDenialCode?
   /// Motivo da negação ou observação (ex.: "Plano vencido", "Senha inválida")
   reason     String?
   occurredAt DateTime        @default(now())
