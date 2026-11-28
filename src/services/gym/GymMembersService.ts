@@ -240,16 +240,21 @@ class GymMembersService {
     }
 
     /**
-     * "Excluir" aluno não apaga nada: só desativa (soft delete), preservando
-     * matrículas, mensalidades, acessos e avisos. Pode ser reativado depois.
+     * Exclusão definitiva: remove matrículas, pagamentos, credenciais, acessos e avisos do aluno.
+     * Irreversível — para ocultar mantendo histórico, use `deactivate`.
      */
     async remove(organizationId: string, id: string) {
-        const current = await this.findOrFail(organizationId, id);
-        if (current.memberStatus === 'INACTIVE' && current.deactivationReason === 'MANUAL') {
-            return { message: 'Aluno já estava desativado' };
-        }
-        await this.deactivate(organizationId, id);
-        return { message: 'Aluno desativado (histórico preservado)' };
+        await this.findOrFail(organizationId, id);
+        await prismaClient.$transaction(async (tx) => {
+            await tx.credentialEnrollRequest.deleteMany({ where: { organizationId, memberId: id } });
+            await tx.memberCredential.deleteMany({ where: { organizationId, memberId: id } });
+            await tx.accessEvent.deleteMany({ where: { organizationId, memberId: id } });
+            await tx.payment.deleteMany({ where: { organizationId, memberId: id } });
+            await tx.membership.deleteMany({ where: { organizationId, memberId: id } });
+            await tx.notification.deleteMany({ where: { organizationId, memberId: id } });
+            await tx.member.delete({ where: { id } });
+        });
+        return { message: 'Aluno excluído permanentemente' };
     }
 
     async deactivate(organizationId: string, id: string) {
