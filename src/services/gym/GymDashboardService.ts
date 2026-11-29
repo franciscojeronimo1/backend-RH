@@ -1,4 +1,5 @@
 import dayjs from 'dayjs';
+import 'dayjs/locale/pt-br';
 import { prismaClient } from '../../config/prismaClient';
 import { APP_TIMEZONE, formatLocalDate, getStartOfDay } from '../../utils/dateUtils';
 import { GymSettingsService } from './GymSettingsService';
@@ -7,6 +8,7 @@ import { GymNotificationService } from './GymNotificationService';
 import { memberPublicSelect, withComputed } from './GymMembersService';
 import { dbDateToYmd, ymdToDbDate } from './gymDates';
 import { buildDebtors, buildMonthlySeries, fromCents, lastMonths, toCents } from './ownerDashboard';
+import { GymError } from './GymError';
 
 /** Meses no gráfico do painel do dono (incluindo o atual). */
 const CHART_MONTHS = 6;
@@ -189,6 +191,72 @@ class GymDashboardService {
                 { paidPayments: paidSeries, newMembers: newSeries, deactivations: deactSeries },
                 (d) => dayjs(d).tz(APP_TIMEZONE).format('YYYY-MM')
             ),
+        };
+    }
+
+    /**
+     * Resumo dos 3 KPIs por mês-calendário (receita recebida, a vencer no mês, vencidas no mês).
+     * Inadimplentes/gráfico do painel continuam visão atual.
+     */
+    async financeMonthSummary(organizationId: string, month: string) {
+        if (!/^\d{4}-\d{2}$/.test(month)) {
+            throw new GymError('Mês inválido. Use YYYY-MM.', 400);
+        }
+        const startYmd = `${month}-01`;
+        const monthEndYmd = dayjs.utc(startYmd).endOf('month').format('YYYY-MM-DD');
+        const monthStart = ymdToDbDate(startYmd);
+        const monthEnd = ymdToDbDate(monthEndYmd);
+        const todayYmd = dayjs().tz(APP_TIMEZONE).format('YYYY-MM-DD');
+        const today = ymdToDbDate(todayYmd);
+        const paidStart = dayjs.tz(startYmd, APP_TIMEZONE).startOf('day').toDate();
+        const paidEnd = dayjs.tz(monthEndYmd, APP_TIMEZONE).endOf('day').toDate();
+
+        const openDueFrom = today > monthStart ? today : monthStart;
+        const openWhere =
+            openDueFrom <= monthEnd
+                ? { organizationId, status: 'PENDING' as const, dueDate: { gte: openDueFrom, lte: monthEnd } }
+                : null;
+        const emptyOpen = { _sum: { amount: null }, _count: 0 };
+
+        const [paidAgg, openAgg, overdueAgg] = await Promise.all([
+            prismaClient.payment.aggregate({
+                where: {
+                    organizationId,
+                    status: 'PAID',
+                    paidAt: { gte: paidStart, lte: paidEnd },
+                },
+                _sum: { amount: true },
+                _count: true,
+            }),
+            openWhere
+                ? prismaClient.payment.aggregate({
+                      where: openWhere,
+                      _sum: { amount: true },
+                      _count: true,
+                  })
+                : Promise.resolve(emptyOpen),
+            prismaClient.payment.aggregate({
+                where: {
+                    organizationId,
+                    status: 'PENDING',
+                    dueDate: { gte: monthStart, lte: monthEnd, lt: today },
+                },
+                _sum: { amount: true },
+                _count: true,
+            }),
+        ]);
+
+        const label = dayjs.utc(startYmd).locale('pt-br').format('MMM/YY');
+
+        return {
+            month,
+            label,
+            revenue: fromCents(toCents(paidAgg._sum.amount)),
+            paymentsPaid: paidAgg._count,
+            openAmount: fromCents(toCents(openAgg._sum.amount)),
+            openCount: openAgg._count,
+            overdueAmount: fromCents(toCents(overdueAgg._sum.amount)),
+            overdueCount: overdueAgg._count,
         };
     }
 }

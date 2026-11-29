@@ -1,5 +1,12 @@
 import { timingSafeEqual } from 'crypto';
 import { Request, Response, NextFunction } from 'express';
+import dayjs from 'dayjs';
+import timezone from 'dayjs/plugin/timezone';
+import utc from 'dayjs/plugin/utc';
+import { APP_TIMEZONE } from '../../utils/dateUtils';
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
 import { GymError } from '../../services/gym/GymError';
 import { GymSettingsService } from '../../services/gym/GymSettingsService';
 import { GymDashboardService } from '../../services/gym/GymDashboardService';
@@ -50,6 +57,14 @@ export const gymController = {
     dashboard: gym(async (req, res, orgId) =>
         res.json(await new GymDashboardService().execute(orgId, { includeFinance: req.user?.role === 'ADMIN' }))
     ),
+
+    financeSummary: gym(async (req, res, orgId) => {
+        if (req.user?.role !== 'ADMIN') {
+            return res.status(403).json({ error: 'Apenas administrador', message: 'Apenas administrador' });
+        }
+        const month = String(req.query.month ?? dayjs().tz(APP_TIMEZONE).format('YYYY-MM'));
+        return res.json({ summary: await new GymDashboardService().financeMonthSummary(orgId, month) });
+    }),
 
     evaluateNow: gym(async (_req, res, orgId) => {
         const summary = await new GymEvaluationService().evaluateOrganization(orgId);
