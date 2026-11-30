@@ -78,9 +78,10 @@ class GymDashboardService {
             }),
             new GymNotificationService().unreadCount(organizationId),
             prismaClient.notification.findMany({
-                where: { organizationId },
+                where: { organizationId, readAt: null },
                 orderBy: { createdAt: 'desc' },
-                take: 6,
+                take: 8,
+                include: { member: { select: { id: true, name: true, phone: true, memberStatus: true } } },
             }),
             prismaClient.member.count({ where: { organizationId, createdAt: { gte: monthStart } } }),
         ]);
