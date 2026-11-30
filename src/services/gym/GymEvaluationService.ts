@@ -120,6 +120,13 @@ class GymEvaluationService {
             data: { lastEvaluatedAt: now },
         });
 
+        this.notificationService
+            .pruneOldRead(organizationId)
+            .then((n) => {
+                if (n > 0) console.info(`[academia] ${organizationId}: ${n} aviso(s) lido(s) antigo(s) removido(s)`);
+            })
+            .catch((err) => console.error(`[academia] Falha ao limpar avisos antigos (${organizationId}):`, err));
+
         return summary;
     }
 

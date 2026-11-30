@@ -65,6 +65,7 @@ model Organization{
   memberCredentials        MemberCredential[]
   credentialEnrollRequests CredentialEnrollRequest[]
   notifications            Notification[]
+  todayActionDismissals      TodayActionDismissal[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -213,11 +214,27 @@ model User{
   paymentsReceived         Payment[]
   membershipsCreated       Membership[]
   credentialEnrollRequests CredentialEnrollRequest[]
+  todayActionDismissals    TodayActionDismissal[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@index([organizationId])
+}
+
+/// Item da fila "Ação de hoje" marcado como resolvido (válido só no dia civil).
+model TodayActionDismissal {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actionKey      String
+  dayYmd         String
+  dismissedAt    DateTime     @default(now())
+  dismissedById  String?
+  dismissedBy    User?        @relation(fields: [dismissedById], references: [id], onDelete: SetNull)
+
+  @@unique([organizationId, actionKey, dayYmd])
+  @@index([organizationId, dayYmd])
 }
 
 model TimeRecord{

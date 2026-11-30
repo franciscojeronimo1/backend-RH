@@ -154,6 +154,8 @@ router.get("/gym/settings", ...gymAuth, gymController.getSettings);
 router.put("/gym/settings", ...gymAdmin, validateSchema(updateGymSettingsSchema), gymController.updateSettings);
 router.post("/gym/evaluate", ...gymAdmin, gymController.evaluateNow);
 router.get("/gym/dashboard", ...gymAuth, gymController.dashboard);
+router.get("/gym/actions/today", ...gymAuth, gymController.todayActions);
+router.post("/gym/actions/today/dismiss", ...gymAuth, gymController.dismissTodayAction);
 router.get("/gym/finance/summary", ...gymAdmin, gymController.financeSummary);
 // Alunos
 router.get("/gym/members", ...gymAuth, gymController.listMembers);

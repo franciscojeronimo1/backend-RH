@@ -10,6 +10,7 @@ dayjs.extend(timezone);
 import { GymError } from '../../services/gym/GymError';
 import { GymSettingsService } from '../../services/gym/GymSettingsService';
 import { GymDashboardService } from '../../services/gym/GymDashboardService';
+import { GymTodayActionsService } from '../../services/gym/GymTodayActionsService';
 import { GymMembersService, type MemberFilter } from '../../services/gym/GymMembersService';
 import { GymCheckInService } from '../../services/gym/GymCheckInService';
 import { GymNotificationService } from '../../services/gym/GymNotificationService';
@@ -56,6 +57,14 @@ export const gymController = {
 
     dashboard: gym(async (req, res, orgId) =>
         res.json(await new GymDashboardService().execute(orgId, { includeFinance: req.user?.role === 'ADMIN' }))
+    ),
+
+    todayActions: gym(async (_req, res, orgId) =>
+        res.json(await new GymTodayActionsService().execute(orgId))
+    ),
+
+    dismissTodayAction: gym(async (req, res, orgId) =>
+        res.json(await new GymTodayActionsService().dismiss(orgId, String(req.body?.actionKey ?? ''), req.user?.id))
     ),
 
     financeSummary: gym(async (req, res, orgId) => {
@@ -196,6 +205,8 @@ export const gymController = {
         res.json(
             await new GymNotificationService().list(orgId, {
                 unreadOnly: req.query.unreadOnly === 'true',
+                readOnly: req.query.readOnly === 'true',
+                days: num(req.query.days),
                 page: num(req.query.page),
                 limit: num(req.query.limit),
             })
