@@ -111,7 +111,15 @@ class GymEvaluationService {
                 else summary.backToActive++;
             }
 
+            const batchStartedAt = now;
             summary.notificationsCreated += await this.notificationService.createMany(organizationId, notifications);
+            if (notifications.length > 0) {
+                void import('./telegram/GymTelegramService')
+                    .then(({ GymTelegramService }) =>
+                        new GymTelegramService().notifyFreshNotifications(organizationId, notifications, batchStartedAt)
+                    )
+                    .catch((err) => console.error(`[telegram] avisos avaliação (${organizationId}):`, err));
+            }
             if (members.length < BATCH_SIZE) break;
         }
 

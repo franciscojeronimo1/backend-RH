@@ -20,6 +20,8 @@ import { GymPlansService } from '../../services/gym/GymPlansService';
 import { GymPixService } from '../../services/gym/pix/GymPixService';
 import { MercadoPagoAccountService } from '../../services/gym/pix/MercadoPagoAccountService';
 import { GymMemberImportService } from '../../services/gym/import/GymMemberImportService';
+import { GymExpensesService } from '../../services/gym/GymExpensesService';
+import { GymTelegramService } from '../../services/gym/telegram/GymTelegramService';
 
 type Handler = (req: Request, res: Response, orgId: string) => Promise<unknown>;
 
@@ -46,14 +48,24 @@ function gym(fn: Handler) {
 const num = (v: unknown) => (v !== undefined && v !== '' ? parseInt(String(v), 10) || undefined : undefined);
 
 export const gymController = {
-    getSettings: gym(async (_req, res, orgId) => res.json({ settings: await new GymSettingsService().get(orgId) })),
+    getSettings: gym(async (_req, res, orgId) => {
+        const svc = new GymSettingsService();
+        const settings = await svc.get(orgId);
+        return res.json({ settings: svc.toPublic(settings), telegram: new GymTelegramService().status() });
+    }),
 
-    updateSettings: gym(async (req, res, orgId) =>
-        res.json({
+    updateSettings: gym(async (req, res, orgId) => {
+        const svc = new GymSettingsService();
+        const settings = await svc.update(orgId, req.body);
+        return res.json({
             message: 'Configurações salvas',
-            settings: await new GymSettingsService().update(orgId, req.body),
-        })
-    ),
+            settings: svc.toPublic(settings),
+        });
+    }),
+
+    telegramCreateLink: gym(async (_req, res, orgId) => res.json(await new GymTelegramService().createLinkCode(orgId))),
+
+    telegramUnlink: gym(async (_req, res, orgId) => res.json(await new GymTelegramService().unlink(orgId))),
 
     dashboard: gym(async (req, res, orgId) =>
         res.json(await new GymDashboardService().execute(orgId, { includeFinance: req.user?.role === 'ADMIN' }))
@@ -74,6 +86,47 @@ export const gymController = {
         const month = String(req.query.month ?? dayjs().tz(APP_TIMEZONE).format('YYYY-MM'));
         return res.json({ summary: await new GymDashboardService().financeMonthSummary(orgId, month) });
     }),
+
+    listExpenses: gym(async (req, res, orgId) => {
+        if (req.user?.role !== 'ADMIN') {
+            return res.status(403).json({ error: 'Apenas administrador', message: 'Apenas administrador' });
+        }
+        const month = String(req.query.month ?? dayjs().tz(APP_TIMEZONE).format('YYYY-MM'));
+        return res.json({ expenses: await new GymExpensesService().listForMonth(orgId, month) });
+    }),
+
+    createExpense: gym(async (req, res, orgId) =>
+        res.json({
+            message: 'Despesa registrada',
+            expense: await new GymExpensesService().create(orgId, req.body, req.user?.id),
+        })
+    ),
+
+    updateExpense: gym(async (req, res, orgId) =>
+        res.json({
+            message: 'Despesa atualizada',
+            expense: await new GymExpensesService().update(orgId, String(req.params.id), req.body),
+        })
+    ),
+
+    deleteExpense: gym(async (req, res, orgId) =>
+        res.json(await new GymExpensesService().remove(orgId, String(req.params.id)))
+    ),
+
+    listRecurringExpenses: gym(async (_req, res, orgId) =>
+        res.json({ recurring: await new GymExpensesService().listRecurring(orgId) })
+    ),
+
+    updateRecurringExpense: gym(async (req, res, orgId) =>
+        res.json({
+            message: 'Despesa fixa atualizada',
+            recurring: await new GymExpensesService().updateRecurring(orgId, String(req.params.id), req.body),
+        })
+    ),
+
+    stopRecurringExpense: gym(async (req, res, orgId) =>
+        res.json(await new GymExpensesService().stopRecurring(orgId, String(req.params.id)))
+    ),
 
     evaluateNow: gym(async (_req, res, orgId) => {
         const summary = await new GymEvaluationService().evaluateOrganization(orgId);
@@ -260,12 +313,58 @@ export async function gymCronHandler(req: Request, res: Response) {
         }),
         { evaluated: 0, becameAtRisk: 0, deactivated: 0, notificationsCreated: 0 }
     );
+    const telegramDigest = await new GymTelegramService().dispatchDueDigests({ ignoreHour: true }).catch((e) => {
+        console.error('[telegram] Falha no digest do cron:', e instanceof Error ? e.message : e);
+        return { sent: 0, skipped: -1 };
+    });
     const durationMs = Date.now() - startedAt;
     console.log(
         `[academia] Cron: ${results.length} academia(s), ${totals.evaluated} aluno(s) avaliados, ` +
-            `${totals.becameAtRisk} em risco, ${totals.deactivated} desativado(s), ${totals.notificationsCreated} aviso(s) em ${durationMs}ms`
+            `${totals.becameAtRisk} em risco, ${totals.deactivated} desativado(s), ${totals.notificationsCreated} aviso(s), ` +
+            `telegram digest ${telegramDigest.sent} em ${durationMs}ms`
     );
-    return res.json({ message: 'Rotina de alunos executada', organizations: results.length, durationMs, totals, mercadoPago, results });
+    return res.json({
+        message: 'Rotina de alunos executada',
+        organizations: results.length,
+        durationMs,
+        totals,
+        mercadoPago,
+        telegramDigest,
+        results,
+    });
+}
+
+/** Cron horário do resumo Telegram (respeita telegramDigestHour). Authorization: Bearer CRON_SECRET. */
+export async function gymTelegramDigestCronHandler(req: Request, res: Response) {
+    const secret = process.env.CRON_SECRET?.trim();
+    if (!secret) {
+        return res.status(503).json({ error: 'CRON_SECRET não configurado no servidor' });
+    }
+    const expected = Buffer.from(`Bearer ${secret}`);
+    const given = Buffer.from(String(req.headers.authorization ?? '').trim());
+    if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+        return res.status(401).json({ error: 'Não autorizado' });
+    }
+    const telegramDigest = await new GymTelegramService().dispatchDueDigests({ ignoreHour: false });
+    return res.json({ message: 'Digest Telegram', telegramDigest });
+}
+
+/** Webhook público do bot Telegram (vincula /start CODIGO). */
+export async function telegramWebhookHandler(req: Request, res: Response) {
+    const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+    if (secret) {
+        const header = String(req.headers['x-telegram-bot-api-secret-token'] ?? '');
+        if (header !== secret) {
+            return res.status(401).json({ error: 'Não autorizado' });
+        }
+    }
+    try {
+        const result = await new GymTelegramService().handleWebhookUpdate(req.body ?? {});
+        return res.json(result);
+    } catch (e) {
+        console.error('[telegram] Webhook erro:', e);
+        return res.status(200).json({ ok: false });
+    }
 }
 
 /** Webhook do Mercado Pago (público; a segurança é a assinatura x-signature + consulta na API). */

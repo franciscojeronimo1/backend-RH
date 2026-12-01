@@ -13,6 +13,13 @@ export interface UpdateGymSettingsData {
     notifyAtRisk?: boolean;
     accessPassbackMinutes?: number;
     accessBlockOnOverdue?: boolean;
+    telegramDigestEnabled?: boolean;
+    telegramDigestHour?: number;
+    telegramAlertPixPaid?: boolean;
+    telegramAlertAccessDenied?: boolean;
+    telegramAlertPlanExpiring?: boolean;
+    telegramAlertAtRisk?: boolean;
+    telegramAlertExpense?: boolean;
 }
 
 class GymSettingsService {
@@ -34,7 +41,25 @@ class GymSettingsService {
         if (inactive <= atRisk) {
             throw new GymError('Os dias para desativar precisam ser maiores que os dias para marcar "em risco"', 400);
         }
+        if (data.telegramDigestHour !== undefined) {
+            const h = data.telegramDigestHour;
+            if (!Number.isInteger(h) || h < 0 || h > 23) {
+                throw new GymError('Horário do resumo Telegram deve ser entre 0 e 23', 400);
+            }
+        }
         return prismaClient.gymSettings.update({ where: { organizationId }, data });
+    }
+
+    /** Resposta segura pro front (sem código de vínculo). */
+    toPublic(settings: Awaited<ReturnType<GymSettingsService['get']>>) {
+        const { telegramLinkCode: _c, telegramLinkCodeExpiresAt: _e, ...rest } = settings;
+        void _c;
+        void _e;
+        return {
+            ...rest,
+            telegramConnected: !!settings.telegramChatId,
+            telegramChatId: settings.telegramChatId ? 'linked' : null,
+        };
     }
 }
 

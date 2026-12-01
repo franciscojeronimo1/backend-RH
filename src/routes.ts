@@ -86,8 +86,18 @@ import {
     fingerprintEnrollSchema,
     setCredentialActiveSchema,
     completeEnrollmentSchema,
+    createGymExpenseSchema,
+    updateGymExpenseSchema,
+    updateRecurringExpenseSchema,
 } from './schemas/gymSchema';
-import { gymController, gymCronHandler, gymPixWebhookHandler, mercadoPagoCallbackHandler } from './controllers/gym/GymController';
+import {
+    gymController,
+    gymCronHandler,
+    gymTelegramDigestCronHandler,
+    gymPixWebhookHandler,
+    mercadoPagoCallbackHandler,
+    telegramWebhookHandler,
+} from './controllers/gym/GymController';
 import { gymAccessController } from './controllers/gym/GymAccessController';
 import { accessAgentMiddleware } from './middlewares/accessAgentMiddleware';
 import { requireGym, requireStandard, blockIfBillingExempt } from './middlewares/businessTypeMiddleware';
@@ -145,6 +155,8 @@ router.put(
 // ========== Academia (somente organizações businessType = GYM) ==========
 // Cron externo (serverless): Authorization: Bearer <CRON_SECRET>
 router.get("/gym/cron", asyncHandler(gymCronHandler));
+router.get("/gym/telegram/digest-cron", asyncHandler(gymTelegramDigestCronHandler));
+router.post("/telegram/webhook", asyncHandler(telegramWebhookHandler));
 router.post("/gym/pix/webhook", asyncHandler(gymPixWebhookHandler));
 router.get("/gym/mercadopago/callback", asyncHandler(mercadoPagoCallbackHandler));
 const gymAuth = [authMiddleware, tenantMiddleware, requireGym] as const;
@@ -152,11 +164,20 @@ const gymAdmin = [...gymAuth, roleMiddleware(['ADMIN'])] as const;
 // Regras automáticas
 router.get("/gym/settings", ...gymAuth, gymController.getSettings);
 router.put("/gym/settings", ...gymAdmin, validateSchema(updateGymSettingsSchema), gymController.updateSettings);
+router.post("/gym/telegram/link", ...gymAdmin, gymController.telegramCreateLink);
+router.post("/gym/telegram/unlink", ...gymAdmin, gymController.telegramUnlink);
 router.post("/gym/evaluate", ...gymAdmin, gymController.evaluateNow);
 router.get("/gym/dashboard", ...gymAuth, gymController.dashboard);
 router.get("/gym/actions/today", ...gymAuth, gymController.todayActions);
 router.post("/gym/actions/today/dismiss", ...gymAuth, gymController.dismissTodayAction);
 router.get("/gym/finance/summary", ...gymAdmin, gymController.financeSummary);
+router.get("/gym/finance/expenses", ...gymAdmin, gymController.listExpenses);
+router.post("/gym/finance/expenses", ...gymAdmin, validateSchema(createGymExpenseSchema), gymController.createExpense);
+router.patch("/gym/finance/expenses/:id", ...gymAdmin, validateSchema(updateGymExpenseSchema), gymController.updateExpense);
+router.delete("/gym/finance/expenses/:id", ...gymAdmin, gymController.deleteExpense);
+router.get("/gym/finance/recurring-expenses", ...gymAdmin, gymController.listRecurringExpenses);
+router.patch("/gym/finance/recurring-expenses/:id", ...gymAdmin, validateSchema(updateRecurringExpenseSchema), gymController.updateRecurringExpense);
+router.post("/gym/finance/recurring-expenses/:id/stop", ...gymAdmin, gymController.stopRecurringExpense);
 // Alunos
 router.get("/gym/members", ...gymAuth, gymController.listMembers);
 router.post("/gym/members", ...gymAuth, validateSchema(createGymMemberSchema), gymController.createMember);

@@ -178,7 +178,16 @@ Projeto exemplo: `D:\programas\access-agent` (driver Topdata stub; integrar Easy
 
 Migração: `20261128160000_gym_access_control`.
 
+## Alertas Telegram
+- Bot único da plataforma (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` sem @).
+- Webhook público: `POST /telegram/webhook` — opcional `TELEGRAM_WEBHOOK_SECRET` (header `X-Telegram-Bot-Api-Secret-Token`).
+- No boot, se `TELEGRAM_WEBHOOK_URL` estiver setada, o servidor chama `setWebhook`.
+- Painel: Configurações → **Alertas no Telegram** (vincular com deep link `/start CODIGO`, preferências).
+- Alertas: resumo diário, Pix recebido, acesso negado, plano vencendo, aluno em risco, despesas do dia (recorrentes).
+- Cron horário: `GET /gym/telegram/digest-cron` (Vercel) ou node-cron no servidor; o `/gym/cron` diário também dispara digest (`ignoreHour`).
+
 ## Ainda não implementado
 - Bridge real EasyInner (DLL) no agente Windows.
 - Criptografia AES do `template` biométrico via env dedicada (hoje armazena base64).
 - Reconhecimento facial (`FACE`).
+- Canal WhatsApp oficial (add-on futuro).

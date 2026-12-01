@@ -284,8 +284,17 @@ export class GymPixService {
                 },
             });
             if (res.count === 1) {
-                await this.notify(p, 'PAYMENT_RECEIVED', `PIX_PAID:${mpId}`, 'Pix recebido',
-                    `${p.member.name} pagou ${brl(mp.transaction_amount)} da mensalidade com vencimento em ${brDate(dbDateToYmd(p.dueDate))}.`);
+                const msg = `${p.member.name} pagou ${brl(mp.transaction_amount)} da mensalidade com vencimento em ${brDate(dbDateToYmd(p.dueDate))}.`;
+                await this.notify(p, 'PAYMENT_RECEIVED', `PIX_PAID:${mpId}`, 'Pix recebido', msg);
+                void import('../telegram/GymTelegramService')
+                    .then(({ GymTelegramService }) =>
+                        new GymTelegramService().notify(
+                            p.organizationId,
+                            'pix_paid',
+                            `Pix recebido\n${p.member.name} · ${brl(mp.transaction_amount)}`
+                        )
+                    )
+                    .catch((e) => console.error('[telegram] pix_paid:', e));
                 return 'settled';
             }
             return 'already-settled';

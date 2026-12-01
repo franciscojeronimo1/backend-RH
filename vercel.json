@@ -4,6 +4,10 @@
     {
       "path": "/gym/cron",
       "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/gym/telegram/digest-cron",
+      "schedule": "5 * * * *"
     }
   ]
 }

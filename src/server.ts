@@ -8,6 +8,7 @@ import { optionalAuthMiddleware } from './middlewares/authMiddleware';
 import { generalLimiter } from './middlewares/rateLimiter';
 import { StripeWebhookController } from './controllers/subscription/StripeWebhookController';
 import { startGymScheduler } from './jobs/gymScheduler';
+import { ensureTelegramWebhook } from './services/gym/telegram/TelegramBotClient';
 
 const app = express();
 
@@ -43,6 +44,9 @@ const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
   // Rotina automática de alunos (academia): diária + uma vez ao subir. Idempotente.
   startGymScheduler();
+  void ensureTelegramWebhook().catch((e) =>
+    console.error('[telegram] Falha ao configurar webhook:', e instanceof Error ? e.message : e)
+  );
 });
 
 // Timeout de requisição: 60s (evita que o cliente desista antes do backend responder em cold start do Neon)

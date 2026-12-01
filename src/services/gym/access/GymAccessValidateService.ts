@@ -55,6 +55,20 @@ class GymAccessValidateService {
                     occurredAt: now,
                 },
             });
+            // Telegram: ignora ruído (não encontrado / anti-passback)
+            if (code !== 'NAO_ENCONTRADO' && code !== 'DUPLICADO') {
+                const who = name?.trim() || 'Desconhecido';
+                const why = detail ?? DISPLAY[code];
+                void import('../telegram/GymTelegramService')
+                    .then(({ GymTelegramService }) =>
+                        new GymTelegramService().notify(
+                            input.organizationId,
+                            'access_denied',
+                            `Acesso negado\n${who}\n${why}`
+                        )
+                    )
+                    .catch((e) => console.error('[telegram] access_denied:', e));
+            }
             return {
                 allow: false,
                 studentName: name,

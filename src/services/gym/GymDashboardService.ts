@@ -9,6 +9,7 @@ import { memberPublicSelect, withComputed } from './GymMembersService';
 import { dbDateToYmd, ymdToDbDate } from './gymDates';
 import { buildDebtors, buildMonthlySeries, fromCents, lastMonths, toCents } from './ownerDashboard';
 import { GymError } from './GymError';
+import { GymExpensesService } from './GymExpensesService';
 
 /** Meses no gráfico do painel do dono (incluindo o atual). */
 const CHART_MONTHS = 6;
@@ -249,15 +250,22 @@ class GymDashboardService {
 
         const label = dayjs.utc(startYmd).locale('pt-br').format('MMM/YY');
 
+        const { expensesTotal, expenseCount } = await new GymExpensesService().totalForMonth(organizationId, month);
+        const revenue = fromCents(toCents(paidAgg._sum.amount));
+        const netBalance = fromCents(toCents(revenue) - toCents(expensesTotal));
+
         return {
             month,
             label,
-            revenue: fromCents(toCents(paidAgg._sum.amount)),
+            revenue,
             paymentsPaid: paidAgg._count,
             openAmount: fromCents(toCents(openAgg._sum.amount)),
             openCount: openAgg._count,
             overdueAmount: fromCents(toCents(overdueAgg._sum.amount)),
             overdueCount: overdueAgg._count,
+            expensesTotal,
+            expenseCount,
+            netBalance,
         };
     }
 }

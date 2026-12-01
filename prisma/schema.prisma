@@ -66,6 +66,8 @@ model Organization{
   credentialEnrollRequests CredentialEnrollRequest[]
   notifications            Notification[]
   todayActionDismissals      TodayActionDismissal[]
+  gymExpenses                GymExpense[]
+  gymRecurringExpenses       GymRecurringExpense[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -212,6 +214,8 @@ model User{
   // Academia: o que este usuário (recepção) registrou
   accessEventsRegistered   AccessEvent[]
   paymentsReceived         Payment[]
+  gymExpensesCreated       GymExpense[]
+  gymRecurringExpensesCreated GymRecurringExpense[]
   membershipsCreated       Membership[]
   credentialEnrollRequests CredentialEnrollRequest[]
   todayActionDismissals    TodayActionDismissal[]
@@ -487,6 +491,21 @@ model GymSettings {
   /// Bloqueia catraca se houver mensalidade vencida e não paga.
   accessBlockOnOverdue    Boolean @default(true)
 
+  /// Alertas no Telegram (bot da plataforma).
+  telegramChatId              String?
+  telegramLinkCode            String?
+  telegramLinkCodeExpiresAt   DateTime?
+  telegramDigestEnabled       Boolean @default(true)
+  /// Hora local (America/Sao_Paulo) do resumo diário (0–23).
+  telegramDigestHour          Int     @default(8)
+  telegramAlertPixPaid        Boolean @default(true)
+  telegramAlertAccessDenied   Boolean @default(true)
+  telegramAlertPlanExpiring   Boolean @default(true)
+  telegramAlertAtRisk         Boolean @default(true)
+  telegramAlertExpense        Boolean @default(true)
+  /// YYYY-MM-DD do último resumo enviado (evita duplicar no mesmo dia).
+  telegramLastDigestOn        String?
+
   lastEvaluatedAt DateTime?
 
   createdAt DateTime @default(now())
@@ -624,6 +643,76 @@ model Payment {
   @@index([organizationId, status, dueDate])
   @@index([memberId, dueDate])
   @@index([externalPaymentId])
+}
+
+/// Despesa operacional da academia (aluguel, folha, etc.) para comparar com a receita do mês.
+enum GymExpenseCategory {
+  RENT
+  PAYROLL
+  UTILITIES
+  EQUIPMENT
+  MAINTENANCE
+  SUPPLIES
+  MARKETING
+  TAXES
+  OTHER
+}
+
+/// Despesa fixa mensal (ex.: aluguel). Gera um lançamento em cada mês ao abrir o financeiro.
+model GymRecurringExpense {
+  id             String             @id @default(uuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  amount         Decimal            @db.Decimal(10, 2)
+  description    String
+  category       GymExpenseCategory @default(OTHER)
+  /// Dia do mês para o lançamento (1–28).
+  dayOfMonth     Int                @default(1)
+  active         Boolean            @default(true)
+  createdById    String?
+  createdBy      User?              @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  expenses GymExpense[]
+  skips    GymRecurringExpenseSkip[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, active])
+}
+
+/// Mês em que o usuário removeu o lançamento gerado por uma despesa fixa (não regenera).
+model GymRecurringExpenseSkip {
+  id                 String              @id @default(uuid())
+  organizationId     String
+  recurringExpenseId String
+  recurringExpense   GymRecurringExpense @relation(fields: [recurringExpenseId], references: [id], onDelete: Cascade)
+  /// YYYY-MM
+  month              String
+  createdAt          DateTime            @default(now())
+
+  @@unique([recurringExpenseId, month])
+  @@index([organizationId, month])
+}
+
+model GymExpense {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  amount         Decimal      @db.Decimal(10, 2)
+  description    String
+  category       GymExpenseCategory @default(OTHER)
+  paidOn         DateTime     @db.Date
+  createdById    String?
+  createdBy      User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  recurringExpenseId String?
+  recurringExpense   GymRecurringExpense? @relation(fields: [recurringExpenseId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([organizationId, recurringExpenseId, paidOn])
+  @@index([organizationId, paidOn])
 }
 
 /// Equipamento de acesso (catraca Topdata Inner, leitor biométrico...). O agente local se autentica com a chave.

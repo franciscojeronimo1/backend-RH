@@ -16,6 +16,13 @@ export const updateGymSettingsSchema = z.object({
             notifyAtRisk: z.boolean().optional(),
             accessPassbackMinutes: days(1, 24 * 60).optional(),
             accessBlockOnOverdue: z.boolean().optional(),
+            telegramDigestEnabled: z.boolean().optional(),
+            telegramDigestHour: z.number().int().min(0).max(23).optional(),
+            telegramAlertPixPaid: z.boolean().optional(),
+            telegramAlertAccessDenied: z.boolean().optional(),
+            telegramAlertPlanExpiring: z.boolean().optional(),
+            telegramAlertAtRisk: z.boolean().optional(),
+            telegramAlertExpense: z.boolean().optional(),
         })
         .strict(),
 });
@@ -208,6 +215,53 @@ export const createMembershipPlanSchema = z.object({
         })
         .strict()
         .refine(hasDuration, { message: 'O plano precisa ter duração (meses ou dias)' }),
+});
+
+const gymExpenseCategory = z.enum([
+    'RENT',
+    'PAYROLL',
+    'UTILITIES',
+    'EQUIPMENT',
+    'MAINTENANCE',
+    'SUPPLIES',
+    'MARKETING',
+    'TAXES',
+    'OTHER',
+]);
+
+export const createGymExpenseSchema = z.object({
+    body: z
+        .object({
+            amount: z.number().min(0.01).max(1_000_000),
+            description: z.string().trim().min(2).max(200),
+            category: gymExpenseCategory.optional(),
+            paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use AAAA-MM-DD'),
+            recurring: z.boolean().optional(),
+        })
+        .strict(),
+});
+
+export const updateRecurringExpenseSchema = z.object({
+    body: z
+        .object({
+            amount: z.number().min(0.01).max(1_000_000).optional(),
+            description: z.string().trim().min(2).max(200).optional(),
+            category: gymExpenseCategory.optional(),
+            dayOfMonth: z.number().int().min(1).max(28).optional(),
+            active: z.boolean().optional(),
+        })
+        .strict(),
+});
+
+export const updateGymExpenseSchema = z.object({
+    body: z
+        .object({
+            amount: z.number().min(0.01).max(1_000_000).optional(),
+            description: z.string().trim().min(2).max(200).optional(),
+            category: gymExpenseCategory.optional(),
+            paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        })
+        .strict(),
 });
 
 export const updateMembershipPlanSchema = z.object({
