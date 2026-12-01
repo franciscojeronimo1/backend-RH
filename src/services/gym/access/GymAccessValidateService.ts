@@ -127,7 +127,8 @@ class GymAccessValidateService {
             return deny('DUPLICADO', member.id, member.name);
         }
 
-        const wasInactive = member.memberStatus === 'INACTIVE';
+        // INACTIVE já foi negado acima; aqui só ACTIVE | AT_RISK.
+        const wasAtRisk = member.memberStatus === 'AT_RISK';
         const [event, updated] = await prismaClient.$transaction([
             prismaClient.accessEvent.create({
                 data: {
@@ -147,7 +148,7 @@ class GymAccessValidateService {
                 where: { id: member.id },
                 data: {
                     lastCheckInAt: now,
-                    ...(member.memberStatus !== 'ACTIVE' && settings.autoReactivateOnCheckIn
+                    ...(wasAtRisk && settings.autoReactivateOnCheckIn
                         ? {
                               memberStatus: 'ACTIVE',
                               statusChangedAt: now,
@@ -163,7 +164,7 @@ class GymAccessValidateService {
 
         void updated;
         const firstName = member.name.trim().split(/\s+/)[0] ?? member.name;
-        const message = wasInactive ? `Bem-vindo de volta, ${firstName}` : `Bem-vindo, ${firstName}`;
+        const message = wasAtRisk ? `Bem-vindo de volta, ${firstName}` : `Bem-vindo, ${firstName}`;
 
         return {
             allow: true,

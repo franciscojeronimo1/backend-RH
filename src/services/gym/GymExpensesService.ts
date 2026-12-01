@@ -33,9 +33,11 @@ function paidOnForMonth(month: string, dayOfMonth: number) {
     return `${month}-${String(day).padStart(2, '0')}`;
 }
 
+type MoneyLike = number | string | { toString(): string };
+
 function serializeExpense(row: {
     id: string;
-    amount: unknown;
+    amount: MoneyLike;
     description: string;
     category: GymExpenseCategory;
     paidOn: Date;
@@ -57,7 +59,7 @@ function serializeExpense(row: {
 
 function serializeRecurring(row: {
     id: string;
-    amount: unknown;
+    amount: MoneyLike;
     description: string;
     category: GymExpenseCategory;
     dayOfMonth: number;
@@ -200,7 +202,9 @@ class GymExpensesService {
     async remove(organizationId: string, id: string) {
         const existing = await prismaClient.gymExpense.findFirst({ where: { id, organizationId } });
         if (!existing) throw new GymError('Despesa não encontrada.', 404);
-        const month = dbDateToYmd(existing.paidOn).slice(0, 7);
+        const paidYmd = dbDateToYmd(existing.paidOn);
+        if (!paidYmd) throw new GymError('Despesa sem data válida.', 400);
+        const month = paidYmd.slice(0, 7);
         await prismaClient.$transaction(async (tx) => {
             await tx.gymExpense.delete({ where: { id } });
             if (existing.recurringExpenseId) {
