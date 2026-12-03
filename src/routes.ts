@@ -218,6 +218,7 @@ router.get("/gym/access/devices", ...gymAuth, gymAccessController.listDevices);
 router.post("/gym/access/devices", ...gymAdmin, validateSchema(createAccessDeviceSchema), gymAccessController.createDevice);
 router.patch("/gym/access/devices/:deviceId", ...gymAdmin, validateSchema(updateAccessDeviceSchema), gymAccessController.updateDevice);
 router.post("/gym/access/devices/:deviceId/rotate-token", ...gymAdmin, gymAccessController.rotateDeviceToken);
+router.delete("/gym/access/devices/:deviceId", ...gymAdmin, gymAccessController.deleteDevice);
 router.get("/gym/access/logs", ...gymAuth, gymAccessController.listAccessLogs);
 router.get("/gym/members/:memberId/credentials", ...gymAuth, gymAccessController.listMemberCredentials);
 router.post("/gym/members/:memberId/credentials/password/rotate", ...gymAuth, gymAccessController.rotateMemberPassword);

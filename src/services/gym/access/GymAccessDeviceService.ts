@@ -100,6 +100,13 @@ class GymAccessDeviceService {
         return { agentToken: token };
     }
 
+    async remove(organizationId: string, id: string) {
+        const found = await prismaClient.accessDevice.findFirst({ where: { id, organizationId } });
+        if (!found) throw new GymError('Equipamento não encontrado', 404);
+        await prismaClient.accessDevice.delete({ where: { id } });
+        return { deleted: true };
+    }
+
     async resolveByToken(token: string) {
         const hash = hashAgentToken(token);
         const device = await prismaClient.accessDevice.findFirst({

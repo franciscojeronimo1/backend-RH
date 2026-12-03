@@ -59,6 +59,11 @@ export const gymAccessController = {
         return res.json({ message: 'Novo token gerado', agentToken, agentTokenShownOnce: true });
     }),
 
+    deleteDevice: gym(async (req, res, orgId) => {
+        await new GymAccessDeviceService().remove(orgId, String(req.params.deviceId));
+        return res.json({ message: 'Equipamento excluído' });
+    }),
+
     listMemberCredentials: gym(async (req, res, orgId) =>
         res.json(await new GymAccessCredentialService().listForMember(orgId, String(req.params.memberId)))
     ),
