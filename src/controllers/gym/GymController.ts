@@ -284,8 +284,9 @@ export const gymController = {
  * Exige header Authorization: Bearer <CRON_SECRET>.
  */
 /**
- * Rotina diária das academias. Chamado pelo Vercel Cron (vercel.json → GET /gym/cron, 06:00 UTC = 03:00 de Brasília),
- * que envia sozinho "Authorization: Bearer <CRON_SECRET>". Idempotente: rodar de novo no mesmo dia não duplica avisos.
+ * Rotina diária das academias. Chamado pelo Vercel Cron (vercel.json → GET /gym/cron,
+ * 02:00 UTC = 23:00 America/Sao_Paulo). O plano Hobby só permite 1 cron/dia, então o resumo do Telegram
+ * sai junto nessa hora (fim do dia em Brasília). Idempotente: rodar de novo no mesmo dia não duplica avisos.
  */
 export async function gymCronHandler(req: Request, res: Response) {
     const secret = process.env.CRON_SECRET?.trim();
@@ -334,7 +335,7 @@ export async function gymCronHandler(req: Request, res: Response) {
     });
 }
 
-/** Cron horário do resumo Telegram (respeita telegramDigestHour). Authorization: Bearer CRON_SECRET. */
+/** Cron do resumo Telegram (legado/externo). Preferir o envio junto com /gym/cron às 23h Brasília. Authorization: Bearer CRON_SECRET. */
 export async function gymTelegramDigestCronHandler(req: Request, res: Response) {
     const secret = process.env.CRON_SECRET?.trim();
     if (!secret) {

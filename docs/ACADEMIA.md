@@ -56,7 +56,7 @@ UPDATE "Organization" SET "businessType" = 'GYM', "billingExempt" = true WHERE i
 ## Regras automáticas
 - 7 dias sem presença: "em risco" + aviso. 30 dias: desativa + aviso. Presença reativa (exceto desativado manual).
 - Plano vencendo / vencido: avisos; opcionalmente desativa após a carência.
-- Produção (Vercel): o **Vercel Cron** chama `GET /gym/cron` todo dia às 06:00 UTC (03:00 de Brasília; no plano Hobby
+- Produção (Vercel): o **Vercel Cron** chama `GET /gym/cron` todo dia às 02:00 UTC (23:00 de Brasília; no plano Hobby
   pode cair em qualquer minuto dessa hora), configurado em `vercel.json`. A Vercel envia `Authorization: Bearer <CRON_SECRET>`
   sozinha quando a env `CRON_SECRET` existe. Sem a env o endpoint responde 503; header errado, 401.
 - Local/servidor sempre ligado: node-cron às 06:00 e 18:00 (Brasília) e uma vez ao subir. Desligado na Vercel
@@ -184,7 +184,7 @@ Migração: `20261128160000_gym_access_control`.
 - No boot, se `TELEGRAM_WEBHOOK_URL` estiver setada, o servidor chama `setWebhook`.
 - Painel: Configurações → **Alertas no Telegram** (vincular com deep link `/start CODIGO`, preferências).
 - Alertas: resumo diário, Pix recebido, acesso negado, plano vencendo, aluno em risco, despesas do dia (recorrentes).
-- Digest na Vercel (Hobby): vai junto no `/gym/cron` diário (`ignoreHour`, 1x/dia). Em servidor sempre ligado, node-cron horário respeita `telegramDigestHour`. Endpoint `GET /gym/telegram/digest-cron` existe se quiser cron externo Pro/outro scheduler.
+- Digest Telegram: horário fixo ~23:00 Brasília (fim do dia). Na Vercel (Hobby) vai junto no `/gym/cron` diário (`0 2 * * *` UTC). Em servidor sempre ligado, node-cron às 23:05. Sem escolha de horário no painel.
 
 ## Ainda não implementado
 - Bridge real EasyInner (DLL) no agente Windows.

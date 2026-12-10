@@ -58,7 +58,9 @@ import { authMiddleware } from './middlewares/authMiddleware';
 import { tenantMiddleware } from './middlewares/tenantMiddleware';
 import { roleMiddleware } from './middlewares/roleMiddleware';
 import { premiumMiddleware } from './middlewares/premiumMiddleware';
-import { loginLimiter, createUserLimiter } from './middlewares/rateLimiter';
+import { loginLimiter, createUserLimiter, passwordResetLimiter } from './middlewares/rateLimiter';
+import { PasswordResetController } from './controllers/auth/PasswordResetController';
+import { forgotPasswordSchema, resetPasswordSchema } from './schemas/passwordResetSchema';
 import { createUserSchema, createStaffSchema, updateUserSchema } from './schemas/userSchema';
 import { loginSchema } from './schemas/authSchema';
 import { createProductSchema, updateProductSchema } from './schemas/productSchema';
@@ -109,6 +111,8 @@ router.get("/health", asyncHandler(new HealthController().handle));
 
 // Rotas públicas com rate limiting específico
 router.post("/auth/login", loginLimiter, validateSchema(loginSchema), asyncHandler(new LoginController().handle));
+router.post("/auth/forgot-password", passwordResetLimiter, validateSchema(forgotPasswordSchema), asyncHandler(new PasswordResetController().forgot));
+router.post("/auth/reset-password", passwordResetLimiter, validateSchema(resetPasswordSchema), asyncHandler(new PasswordResetController().reset));
 // Rota pública: cria ADMIN (apenas para criar o primeiro administrador)
 router.post("/users", createUserLimiter, validateSchema(createUserSchema), asyncHandler(new CreateUserController().handle));
 

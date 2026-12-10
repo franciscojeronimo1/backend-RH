@@ -25,6 +25,15 @@ export const loginLimiter = rateLimit({
     skipSuccessfulRequests: true, // não conta requisições bem-sucedidas
 });
 
+// Rate limiter para recuperação de senha (pedido de e-mail e troca com token)
+export const passwordResetLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutos
+    max: 5, // máximo de 5 tentativas por IP
+    message: 'Muitas tentativas de recuperação de senha. Tente novamente em 15 minutos.',
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
 // Rate limiter para criação de usuários
 export const createUserLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hora

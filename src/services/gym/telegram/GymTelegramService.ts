@@ -365,7 +365,7 @@ class GymTelegramService {
             `Check-ins: ${checkIns}`,
             `Acessos negados: ${denied}`,
             `Alunos em risco: ${atRisk}`,
-            `Planos vencendo (5 dias): ${planExpiring}`,
+            `Planos vencendo: ${planExpiring}`,
             `Mensalidades em atraso: ${overdueCount}`,
         ];
 
