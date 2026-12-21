@@ -76,9 +76,13 @@ Pix copia-e-cola (botão Copiar) e **Enviar no WhatsApp** com a mensagem pronta.
 é baixada sozinha (método Pix, "automático (Mercado Pago)") e aparece o aviso "Pix recebido".
 
 ### Como funciona
-- `POST /gym/payments/:paymentId/pix` (admin): cria o Pix na API de Payments do MP (`payment_method_id: "pix"`,
-  `external_reference: "gym-payment:<id>"`, header `X-Idempotency-Key`). Se já houver cobrança pendente que vale por mais
-  de 10 min com o mesmo valor, **reaproveita** (não cria outra). Expirou ou mudou o valor: cancela a antiga e cria nova.
+- `POST /gym/payments/:paymentId/pix` (admin): cria o Pix na API de Orders do MP (`POST /v1/orders`,
+  `payment_method: { id: "pix", type: "bank_transfer" }`, `external_reference: "gym_payment_<id>"`,
+  header `X-Idempotency-Key`). Se já houver cobrança pendente que vale por mais de 10 min com o mesmo valor,
+  **reaproveita** (não cria outra). Expirou ou mudou o valor: cancela a antiga e cria nova.
+  Se a order já existe no MP e o id local se perdeu, a cobrança busca pela referência externa: paga dá baixa,
+  pendente devolve o QR, cancelada gera outra com chave de idempotência nova. No teste, pagador `APRO` pode
+  aprovar na hora e a order paga deixa de trazer QR; mesmo assim a mensalidade é baixada.
 - `GET /gym/payments/:paymentId/pix` (admin): situação. Se ainda pendente, consulta o MP e dá baixa se já foi pago
   (o modal chama a cada 5 s; cobre webhook atrasado/perdido).
 - `POST /gym/pix/webhook` (público, um só para todas as academias): valida `x-signature` (HMAC-SHA256 de `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`
@@ -135,13 +139,13 @@ conta dela. Sem conta conectada o Pix fica desligado (`pixEnabled: false`; o bot
 
 ### Passo a passo do Francisco (uma vez, para todas as academias)
 1. Em https://www.mercadopago.com.br/developers/panel/app → **Criar aplicação** (com a conta do Sistema CGS).
-   Tipo: pagamentos online / Checkout Transparente; marque que vai integrar **para terceiros (marketplace / OAuth)**.
+   Tipo: pagamentos online / Checkout Transparente / **API de Orders**; marque que vai integrar **para terceiros (marketplace / OAuth)**.
 2. Na aplicação → **Editar** (detalhes da aplicação):
    - **URLs de redirecionamento**: `https://backendrh-gamma.vercel.app/gym/mercadopago/callback`
    - Habilite **"fluxo de código de autorização com PKCE"** (recomendado; o sistema já manda o PKCE).
 3. Copie **Client ID** e **Client Secret** (Credenciais de produção).
 4. **Webhooks → Configurar notificações**: URL de produção `https://backendrh-gamma.vercel.app/gym/pix/webhook`,
-   evento **Pagamentos**. Salve e copie a **assinatura secreta**.
+   evento **Orders (Mercado Pago)** / tópico `order`. Salve e copie a **assinatura secreta**.
 5. Gere a chave de criptografia (64 hex), ex.: `openssl rand -hex 32` (ou o arquivo gerado no box), e guarde num lugar seguro.
 6. Na Vercel (backend) crie as envs obrigatórias da tabela em **Production**. Se tinha criado `MERCADOPAGO_ACCESS_TOKEN`
    antes, **apague** (senão academias sem conta conectada cobram na conta dele).

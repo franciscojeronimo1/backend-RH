@@ -8,6 +8,8 @@ import {
     decideSettlement,
     externalReferenceFor,
     paymentIdFromReference,
+    pickOrderForCharge,
+    pixIdempotencyKey,
     readMpConfig,
     verifyMpSignature,
     type FetchLike,
@@ -67,7 +69,7 @@ export function pixToJson(p: {
 }
 
 /**
- * Cobrança Pix das mensalidades via Mercado Pago (API de Payments).
+ * Cobrança Pix das mensalidades via Mercado Pago (API de Orders).
  * Configuração global por env (MERCADOPAGO_ACCESS_TOKEN / MERCADOPAGO_WEBHOOK_SECRET); sem token, fica desligada.
  */
 export class GymPixService {
@@ -115,7 +117,7 @@ export class GymPixService {
 
     /** Gera (ou reaproveita) a cobrança Pix de uma mensalidade pendente. */
     async charge(organizationId: string, paymentId: string) {
-        const { client } = await this.clientFor(organizationId);
+        const { client, creds } = await this.clientFor(organizationId);
         const p = await this.loadPayment({ id: paymentId, organizationId });
         if (!p) throw new GymError('Mensalidade não encontrada', 404);
         if (p.status !== 'PENDING') throw new GymError('Esta mensalidade não está pendente', 400);
@@ -137,6 +139,22 @@ export class GymPixService {
             await client.cancelPayment(p.externalPaymentId).catch(() => undefined);
         }
 
+        // Se a cobrança anterior não ficou gravada aqui, a order ainda existe no MP.
+        // Buscar evita criar outra e também recupera a chave de idempotência já usada.
+        let previousOrderId = p.externalPaymentId;
+        const recovered = await this.recoverExistingOrder(client, p.id);
+        if (recovered.kind === 'approved' && recovered.order) {
+            return this.settleCharge(p, recovered.order, creds, amount);
+        }
+        if (recovered.kind === 'pending' && recovered.order) {
+            const full = await client.getPayment(recovered.order.id).catch(() => recovered.order!);
+            if (full.status === 'approved') return this.settleCharge(p, full, creds, amount);
+            if (full.point_of_interaction?.transaction_data?.qr_code) {
+                return this.savePendingCharge(p, full, amount, now);
+            }
+        }
+        previousOrderId = previousOrderId ?? recovered.previousId ?? null;
+
         const [firstName, ...rest] = p.member.name.trim().split(/\s+/);
         const cpf = p.member.cpf && /^\d{11}$/.test(p.member.cpf) ? p.member.cpf : null;
         const email = isEmail(p.member.email)
@@ -149,11 +167,20 @@ export class GymPixService {
                 description: `Mensalidade ${p.organization.name} - venc. ${brDate(dbDateToYmd(p.dueDate))}`,
                 externalReference: externalReferenceFor(p.id),
                 // Mesma chave = mesma cobrança no MP (clique duplo não gera dois Pix)
-                idempotencyKey: `gym-pix-${p.id}-${Math.round(amount * 100)}-${p.externalPaymentId ?? 'first'}`,
+                idempotencyKey: pixIdempotencyKey(p.id, amount, previousOrderId),
                 expiresAt: new Date(now + this.config.expirationMinutes * 60_000),
                 payer: { email, firstName, lastName: rest.join(' ') || undefined, cpf },
             });
         } catch (error) {
+            if (error instanceof MercadoPagoError && error.status === 409) {
+                const again = await this.recoverExistingOrder(client, p.id);
+                if (again.kind === 'approved' && again.order) return this.settleCharge(p, again.order, creds, amount);
+                if (again.kind === 'pending' && again.order) {
+                    const full = await client.getPayment(again.order.id).catch(() => again.order!);
+                    if (full.status === 'approved') return this.settleCharge(p, full, creds, amount);
+                    if (full.point_of_interaction?.transaction_data?.qr_code) return this.savePendingCharge(p, full, amount, now);
+                }
+            }
             if (error instanceof MercadoPagoError) {
                 console.error('[pix] Erro ao criar cobrança no Mercado Pago:', error.status, JSON.stringify(error.body));
                 throw new GymError(
@@ -167,15 +194,52 @@ export class GymPixService {
             throw error;
         }
 
+        // No ambiente de teste, first_name APRO aprova o Pix na hora. A order paga deixa de trazer o QR.
+        if (mp.status !== 'approved' && !mp.point_of_interaction?.transaction_data?.qr_code && mp.id) {
+            mp = await client.getPayment(mp.id);
+        }
+        if (mp.status === 'approved') return this.settleCharge(p, mp, creds, amount);
+
         const td = mp.point_of_interaction?.transaction_data ?? {};
         if (!td.qr_code) throw new GymError('O Mercado Pago não devolveu o código Pix. Tente de novo.', 502, 'PIX_PROVIDER_ERROR');
+        return this.savePendingCharge(p, mp, amount, now);
+    }
+
+    /** Procura orders desta mensalidade quando o id local se perdeu ou a chave de idempotência já foi usada. */
+    private async recoverExistingOrder(client: MercadoPagoClient, paymentId: string) {
+        try {
+            const orders = await client.findOrdersByExternalReference(externalReferenceFor(paymentId));
+            return pickOrderForCharge(orders);
+        } catch (error) {
+            console.error('[pix] Falha ao buscar cobrança existente no Mercado Pago:', error instanceof Error ? error.message : error);
+            return { kind: 'none' as const };
+        }
+    }
+
+    /** Pix de teste com nome APRO pode voltar já pago, sem QR. A mensalidade precisa ser baixada mesmo assim. */
+    private async settleCharge(p: PaymentWithMember, mp: MpPayment, creds: MpCredentials, amount: number) {
+        await prismaClient.payment.update({
+            where: { id: p.id },
+            data: {
+                externalPaymentId: String(mp.id),
+                pixStatus: 'approved',
+                pixAmount: amount,
+            },
+        });
+        await this.applyMpPayment(mp, creds);
+        const settled = await this.loadPayment({ id: p.id, organizationId: p.organizationId });
+        return { reused: false, ...pixToJson(settled ?? p) };
+    }
+
+    private async savePendingCharge(p: PaymentWithMember, mp: MpPayment, amount: number, now: number) {
+        const td = mp.point_of_interaction?.transaction_data ?? {};
         const updated = await prismaClient.payment.update({
             where: { id: p.id },
             data: {
                 externalPaymentId: String(mp.id),
                 pixStatus: mp.status,
                 pixAmount: amount,
-                pixQrCode: td.qr_code,
+                pixQrCode: td.qr_code ?? null,
                 pixQrCodeBase64: td.qr_code_base64 ?? null,
                 pixTicketUrl: td.ticket_url ?? null,
                 pixExpiresAt: mp.date_of_expiration ? new Date(mp.date_of_expiration) : new Date(now + this.config.expirationMinutes * 60_000),
@@ -218,7 +282,10 @@ export class GymPixService {
         if (!verifyMpSignature({ ...input, secret: this.config.webhookSecret })) {
             return { status: 401, body: { error: 'Assinatura inválida' } };
         }
-        if (input.type && input.type !== 'payment') return { status: 200, body: { ignored: `tipo ${input.type}` } };
+        // Orders API notifica o tópico order/orders. payment fica ignorado (integração nova não usa Payments).
+        if (input.type && input.type !== 'order' && input.type !== 'orders') {
+            return { status: 200, body: { ignored: `tipo ${input.type}` } };
+        }
         if (!input.dataId) return { status: 200, body: { ignored: 'sem data.id' } };
 
         // Descobre de qual academia é: 1) mensalidade com esse id do MP; 2) contas com o user_id da notificação; 3) token global (teste)

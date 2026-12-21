@@ -6,9 +6,14 @@ import {
     MercadoPagoClient,
     MercadoPagoError,
     decideSettlement,
+    expirationDuration,
     externalReferenceFor,
+    mapOrderStatus,
     mpDate,
+    orderToPayment,
     paymentIdFromReference,
+    pickOrderForCharge,
+    pixIdempotencyKey,
     readMpConfig,
     verifyMpSignature,
     type FetchLike,
@@ -46,10 +51,16 @@ test('config: token global é opcional (modo teste); expiração limitada a 30 m
     assert.equal(readMpConfig({ MERCADOPAGO_ACCESS_TOKEN: 'x' })!.expirationMinutes, 4320);
 });
 
-test('referência externa e data no fuso de Brasília', () => {
+test('referência externa, data no fuso de Brasília e status da Orders API', () => {
+    assert.equal(externalReferenceFor('p-1'), 'gym_payment_p-1');
     assert.equal(paymentIdFromReference(externalReferenceFor('p-1')), 'p-1');
+    assert.equal(paymentIdFromReference('gym-payment:p-1'), 'p-1');
     assert.equal(paymentIdFromReference('outra-coisa'), null);
     assert.equal(mpDate(new Date('2026-11-30T12:00:00Z')), '2026-11-30T09:00:00.000-03:00');
+    assert.equal(expirationDuration(new Date('2026-11-30T12:00:00Z'), new Date('2026-12-03T12:00:00Z')), 'P3D');
+    assert.equal(mapOrderStatus('action_required'), 'pending');
+    assert.equal(mapOrderStatus('processed'), 'approved');
+    assert.equal(mapOrderStatus('canceled'), 'cancelled');
 });
 
 function mockFetch(responses: Array<{ status: number; body: unknown }>) {
@@ -62,33 +73,111 @@ function mockFetch(responses: Array<{ status: number; body: unknown }>) {
     return { fn, calls };
 }
 
-test('createPix monta a requisição certa (pix, idempotência, payer, expiração, sem rede real)', async () => {
+test('createPix monta a order certa (pix, idempotência, payer, expiração, sem rede real)', async () => {
     const { fn, calls } = mockFetch([
-        { status: 201, body: { id: 999, status: 'pending', transaction_amount: 99.9, point_of_interaction: { transaction_data: { qr_code: '000201...', qr_code_base64: 'iVBOR' } } } },
+        {
+            status: 201,
+            body: {
+                id: 'ORD999',
+                status: 'action_required',
+                total_amount: '99.90',
+                external_reference: 'gym_payment_p1',
+                transactions: {
+                    payments: [
+                        {
+                            amount: '99.90',
+                            status: 'action_required',
+                            payment_method: { qr_code: '000201...', qr_code_base64: 'iVBOR', ticket_url: 'https://mp/ticket' },
+                        },
+                    ],
+                },
+            },
+        },
     ]);
     const client = new MercadoPagoClient({ accessToken: 'TOKEN', apiBase: 'https://mp.fake', notificationUrl: null }, fn);
     const r = await client.createPix({
         amount: 99.899999,
         description: 'Mensalidade',
-        externalReference: 'gym-payment:p1',
+        externalReference: 'gym_payment_p1',
         idempotencyKey: 'chave-1',
-        expiresAt: new Date('2026-11-30T12:00:00Z'),
+        expiresAt: new Date(Date.now() + 3 * 24 * 60 * 60_000),
         payer: { email: 'a@b.com', firstName: 'Ana', lastName: 'Silva', cpf: '12345678909' },
     });
-    assert.equal(r.id, 999);
+    assert.equal(r.id, 'ORD999');
+    assert.equal(r.status, 'pending');
+    assert.equal(r.transaction_amount, 99.9);
+    assert.equal(r.point_of_interaction?.transaction_data?.qr_code, '000201...');
     const c = calls[0]!;
-    assert.equal(c.url, 'https://mp.fake/v1/payments');
+    assert.equal(c.url, 'https://mp.fake/v1/orders');
     assert.equal(c.method, 'POST');
     assert.equal(c.headers.Authorization, 'Bearer TOKEN');
     assert.equal(c.headers['X-Idempotency-Key'], 'chave-1');
-    assert.deepEqual(c.body, {
-        transaction_amount: 99.9,
-        description: 'Mensalidade',
-        payment_method_id: 'pix',
-        external_reference: 'gym-payment:p1',
-        date_of_expiration: '2026-11-30T09:00:00.000-03:00',
-        payer: { email: 'a@b.com', first_name: 'Ana', last_name: 'Silva', identification: { type: 'CPF', number: '12345678909' } },
+    const body = c.body as {
+        type: string;
+        processing_mode: string;
+        total_amount: string;
+        external_reference: string;
+        transactions: { payments: Array<{ amount: string; payment_method: { id: string; type: string } }> };
+        payer: unknown;
+    };
+    assert.equal(body.type, 'online');
+    assert.equal(body.processing_mode, 'automatic');
+    assert.equal(body.total_amount, '99.90');
+    assert.equal(body.external_reference, 'gym_payment_p1');
+    assert.equal(body.transactions.payments[0]?.amount, '99.90');
+    assert.deepEqual(body.transactions.payments[0]?.payment_method, { id: 'pix', type: 'bank_transfer' });
+    assert.deepEqual(body.payer, { email: 'a@b.com', first_name: 'Ana', last_name: 'Silva', identification: { type: 'CPF', number: '12345678909' } });
+});
+
+test('order paga vira pagamento aprovado com o valor da transação', () => {
+    const mp = orderToPayment({
+        id: 'ORD1',
+        status: 'processed',
+        total_amount: '50.00',
+        external_reference: 'gym_payment_p1',
+        last_updated_date: '2026-12-21T12:00:00.000Z',
+        transactions: { payments: [{ amount: '50.00', status: 'processed' }] },
     });
+    assert.equal(mp.status, 'approved');
+    assert.equal(mp.transaction_amount, 50);
+    assert.equal(mp.date_approved, '2026-12-21T12:00:00.000Z');
+});
+
+test('busca de order usa referência externa e janela de datas exigida pelo MP', async () => {
+    const { fn, calls } = mockFetch([{ status: 200, body: { data: [{ id: 'ORD9', status: 'canceled', total_amount: '99.90' }] } }]);
+    const client = new MercadoPagoClient({ accessToken: 'TOKEN', apiBase: 'https://mp.fake', notificationUrl: null }, fn);
+    const orders = await client.findOrdersByExternalReference('gym_payment_p1', new Date('2026-12-21T15:00:00.000Z'));
+    assert.equal(orders[0]?.id, 'ORD9');
+    assert.equal(orders[0]?.status, 'cancelled');
+    const url = new URL(calls[0]!.url);
+    assert.equal(url.pathname, '/v1/orders');
+    assert.equal(url.searchParams.get('external_reference'), 'gym_payment_p1');
+    assert.equal(url.searchParams.get('end_date'), '2026-12-21T15:00:00.000Z');
+    assert.equal(url.searchParams.get('begin_date'), '2026-11-22T15:00:00.000Z');
+});
+
+test('cobrança recupera order paga ou pendente e, se só houver cancelada, muda a chave de idempotência', () => {
+    assert.equal(pickOrderForCharge([{ id: 'A', status: 'approved', transaction_amount: 50 }]).kind, 'approved');
+    assert.equal(pickOrderForCharge([{ id: 'P', status: 'pending', transaction_amount: 50 }]).kind, 'pending');
+    const onlyCanceled = pickOrderForCharge([{ id: 'ORD-OLD', status: 'cancelled', transaction_amount: 99.9 }]);
+    assert.equal(onlyCanceled.kind, 'none');
+    assert.equal(onlyCanceled.previousId, 'ORD-OLD');
+    assert.equal(pixIdempotencyKey('p1', 99.9, onlyCanceled.previousId), 'gym-pix-p1-9990-ORD-OLD');
+    assert.equal(pixIdempotencyKey('p1', 99.9, null), 'gym-pix-p1-9990-first');
+});
+
+test('order paga sem QR continua aprovada: no teste o APRO liquida na hora e o código some', () => {
+    const mp = orderToPayment({
+        id: 'ORD2',
+        status: 'processed',
+        status_detail: 'accredited',
+        total_amount: '150.00',
+        external_reference: 'gym_payment_p2',
+        transactions: { payments: [{ amount: '150.00', status: 'processed', payment_method: {} }] },
+    });
+    assert.equal(mp.status, 'approved');
+    assert.equal(mp.transaction_amount, 150);
+    assert.equal(mp.point_of_interaction?.transaction_data?.qr_code, undefined);
 });
 
 test('erro da API vira MercadoPagoError com status', async () => {
@@ -122,8 +211,9 @@ test('webhook: 503 sem segredo, 401 com assinatura errada, outro tópico ignorad
     const bad = await svc.handleWebhook({ dataId: '1', type: 'payment', xSignature: `ts=1,v1=${'0'.repeat(64)}`, xRequestId: 'y' });
     assert.equal(bad.status, 401);
     const v1 = sign('id:1;request-id:y;ts:1;');
-    const other = await svc.handleWebhook({ dataId: '1', type: 'merchant_order', xSignature: `ts=1,v1=${v1}`, xRequestId: 'y' });
+    const other = await svc.handleWebhook({ dataId: '1', type: 'payment', xSignature: `ts=1,v1=${v1}`, xRequestId: 'y' });
     assert.equal(other.status, 200);
+    assert.equal(other.body.ignored, 'tipo payment');
     assert.equal(calls.length, 0);
 });
 

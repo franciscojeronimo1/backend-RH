@@ -1,6 +1,7 @@
 /**
- * Cliente mínimo da API de Payments do Mercado Pago (Pix), com fetch injetável para testes.
- * Docs: https://www.mercadopago.com.br/developers/pt/reference/payments/_payments/post
+ * Cliente mínimo da API de Orders do Mercado Pago (Pix), com fetch injetável para testes.
+ * Docs: https://www.mercadopago.com.br/developers/pt/docs/checkout-api-orders/payment-integration/pix
+ * A resposta da order é normalizada para o formato interno MpPayment (pending/approved/cancelled).
  */
 import { createHmac, timingSafeEqual } from 'crypto';
 
@@ -74,6 +75,122 @@ export function mpDate(d: Date): string {
     return local.toISOString().replace('Z', '-03:00');
 }
 
+/** Duração ISO 8601 aceita pela Orders API no Pix (30 min a 30 dias). */
+export function expirationDuration(from: Date, until: Date): string {
+    const minutes = Math.min(43200, Math.max(30, Math.round((until.getTime() - from.getTime()) / 60_000)));
+    const days = Math.floor(minutes / 1440);
+    const rem = minutes % 1440;
+    const hours = Math.floor(rem / 60);
+    const mins = rem % 60;
+    let out = 'P';
+    if (days) out += `${days}D`;
+    if (hours || mins || !days) {
+        out += 'T';
+        if (hours) out += `${hours}H`;
+        if (mins || (!hours && !days)) out += `${mins || 30}M`;
+    }
+    return out;
+}
+
+export function amountString(amount: number): string {
+    return (Math.round(amount * 100) / 100).toFixed(2);
+}
+
+/** Status da Orders API → status interno usado pelo restante do Pix. */
+export function mapOrderStatus(status: string | undefined): string {
+    switch (status) {
+        case 'processed':
+            return 'approved';
+        case 'action_required':
+        case 'created':
+        case 'processing':
+            return 'pending';
+        case 'canceled':
+        case 'cancelled':
+            return 'cancelled';
+        case 'failed':
+            return 'rejected';
+        case 'refunded':
+            return 'refunded';
+        case 'charged_back':
+            return 'charged_back';
+        default:
+            return status ?? 'pending';
+    }
+}
+
+interface MpOrderPayment {
+    amount?: string | number;
+    status?: string;
+    date_of_expiration?: string | null;
+    payment_method?: { qr_code?: string; qr_code_base64?: string; ticket_url?: string };
+}
+
+export interface MpOrder {
+    id: string;
+    status?: string;
+    status_detail?: string;
+    total_amount?: string | number;
+    external_reference?: string | null;
+    last_updated_date?: string | null;
+    transactions?: { payments?: MpOrderPayment[] };
+}
+
+/**
+ * Escolhe o que fazer com orders já existentes da mesma mensalidade.
+ * A busca do MP vem da mais nova para a mais antiga.
+ */
+export function pickOrderForCharge(orders: MpPayment[]): {
+    kind: 'approved' | 'pending' | 'none';
+    order?: MpPayment;
+    previousId?: string;
+} {
+    const approved = orders.find((o) => o.status === 'approved');
+    if (approved) return { kind: 'approved', order: approved, previousId: String(approved.id) };
+    const pending = orders.find((o) => o.status === 'pending');
+    if (pending) return { kind: 'pending', order: pending, previousId: String(pending.id) };
+    const previous = orders.find((o) => o.id);
+    return { kind: 'none', previousId: previous ? String(previous.id) : undefined };
+}
+
+/** Chave estável por tentativa. Depois de uma order cancelada, o id antigo entra na chave para o MP aceitar outra. */
+export function pixIdempotencyKey(paymentId: string, amount: number, previousOrderId: string | null | undefined): string {
+    return `gym-pix-${paymentId}-${Math.round(amount * 100)}-${previousOrderId || 'first'}`;
+}
+
+/** Converte a order do MP para o formato interno já usado pela baixa da mensalidade. */
+export function orderToPayment(order: MpOrder): MpPayment {
+    const pay = order.transactions?.payments?.[0];
+    const status = mapOrderStatus(pay?.status ?? order.status);
+    const amount = Number(pay?.amount ?? order.total_amount ?? 0);
+    return {
+        id: order.id,
+        status,
+        status_detail: order.status_detail,
+        transaction_amount: Number.isFinite(amount) ? amount : 0,
+        external_reference: order.external_reference,
+        date_approved: status === 'approved' ? (order.last_updated_date ?? null) : null,
+        date_of_expiration: pay?.date_of_expiration ?? null,
+        point_of_interaction: {
+            transaction_data: {
+                qr_code: pay?.payment_method?.qr_code,
+                qr_code_base64: pay?.payment_method?.qr_code_base64,
+                ticket_url: pay?.payment_method?.ticket_url,
+            },
+        },
+    };
+}
+
+function mpErrorMessage(json: unknown, status: number): string {
+    if (!json || typeof json !== 'object') return `Mercado Pago respondeu ${status}`;
+    const body = json as { message?: string; error?: string; errors?: Array<{ message?: string; code?: string }> };
+    if (body.message) return body.message;
+    if (body.errors?.[0]?.message) return body.errors[0].message;
+    if (body.errors?.[0]?.code) return body.errors[0].code;
+    if (body.error) return body.error;
+    return `Mercado Pago respondeu ${status}`;
+}
+
 export class MercadoPagoClient {
     constructor(
         private config: { accessToken: string; apiBase: string; notificationUrl: string | null },
@@ -90,40 +207,75 @@ export class MercadoPagoClient {
             },
             ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
         });
-        const json = (await res.json().catch(() => null)) as T & { message?: string };
+        const json = (await res.json().catch(() => null)) as T;
         if (!res.ok) {
-            throw new MercadoPagoError(json?.message || `Mercado Pago respondeu ${res.status}`, res.status, json);
+            throw new MercadoPagoError(mpErrorMessage(json, res.status), res.status, json);
         }
         return json;
     }
 
-    createPix(input: CreatePixInput): Promise<MpPayment> {
+    async createPix(input: CreatePixInput): Promise<MpPayment> {
         const payer: Record<string, unknown> = { email: input.payer.email };
         if (input.payer.firstName) payer.first_name = input.payer.firstName;
         if (input.payer.lastName) payer.last_name = input.payer.lastName;
         if (input.payer.cpf) payer.identification = { type: 'CPF', number: input.payer.cpf };
-        return this.request<MpPayment>(
+        const amount = amountString(input.amount);
+        const order = await this.request<MpOrder>(
             'POST',
-            '/v1/payments',
+            '/v1/orders',
             {
-                transaction_amount: Math.round(input.amount * 100) / 100,
+                type: 'online',
+                processing_mode: 'automatic',
+                total_amount: amount,
                 description: input.description.slice(0, 200),
-                payment_method_id: 'pix',
                 external_reference: input.externalReference,
-                date_of_expiration: mpDate(input.expiresAt),
+                transactions: {
+                    payments: [
+                        {
+                            amount,
+                            expiration_time: expirationDuration(new Date(), input.expiresAt),
+                            payment_method: { id: 'pix', type: 'bank_transfer' },
+                        },
+                    ],
+                },
                 payer,
-                ...(this.config.notificationUrl ? { notification_url: this.config.notificationUrl } : {}),
             },
             { 'X-Idempotency-Key': input.idempotencyKey }
         );
+        return orderToPayment(order);
     }
 
-    getPayment(id: string | number): Promise<MpPayment> {
-        return this.request<MpPayment>('GET', `/v1/payments/${encodeURIComponent(String(id))}`);
+    async getPayment(id: string | number): Promise<MpPayment> {
+        const order = await this.request<MpOrder>('GET', `/v1/orders/${encodeURIComponent(String(id))}`);
+        return orderToPayment(order);
     }
 
-    cancelPayment(id: string | number): Promise<MpPayment> {
-        return this.request<MpPayment>('PUT', `/v1/payments/${encodeURIComponent(String(id))}`, { status: 'cancelled' });
+    /** Orders da mesma referência nos últimos 29 dias. A busca exige begin_date e end_date. */
+    async findOrdersByExternalReference(externalReference: string, now = new Date()): Promise<MpPayment[]> {
+        const end = now;
+        const begin = new Date(now.getTime() - 29 * 24 * 60 * 60_000);
+        const qs = new URLSearchParams({
+            begin_date: begin.toISOString(),
+            end_date: end.toISOString(),
+            external_reference: externalReference,
+            type: 'online',
+            page: '1',
+            page_size: '20',
+            sort_by: 'created_date',
+            sort_order: 'desc',
+        });
+        const json = await this.request<{ data?: MpOrder[] }>('GET', `/v1/orders?${qs.toString()}`);
+        return (json.data ?? []).map(orderToPayment);
+    }
+
+    async cancelPayment(id: string | number): Promise<MpPayment> {
+        const order = await this.request<MpOrder>(
+            'POST',
+            `/v1/orders/${encodeURIComponent(String(id))}/cancel`,
+            {},
+            { 'X-Idempotency-Key': `gym-pix-cancel-${String(id)}-${Date.now()}` }
+        );
+        return orderToPayment(order);
     }
 }
 
@@ -160,10 +312,16 @@ export function verifyMpSignature(params: {
     return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export const EXTERNAL_REF_PREFIX = 'gym-payment:';
+/** Orders API só aceita letras, números, hífen e underscore na referência externa. */
+export const EXTERNAL_REF_PREFIX = 'gym_payment_';
+const LEGACY_REF_PREFIX = 'gym-payment:';
 export const externalReferenceFor = (paymentId: string) => `${EXTERNAL_REF_PREFIX}${paymentId}`;
-export const paymentIdFromReference = (ref: string | null | undefined): string | null =>
-    ref && ref.startsWith(EXTERNAL_REF_PREFIX) ? ref.slice(EXTERNAL_REF_PREFIX.length) || null : null;
+export const paymentIdFromReference = (ref: string | null | undefined): string | null => {
+    if (!ref) return null;
+    if (ref.startsWith(EXTERNAL_REF_PREFIX)) return ref.slice(EXTERNAL_REF_PREFIX.length) || null;
+    if (ref.startsWith(LEGACY_REF_PREFIX)) return ref.slice(LEGACY_REF_PREFIX.length) || null;
+    return null;
+};
 
 export type SettlementDecision =
     | { kind: 'settle' }
