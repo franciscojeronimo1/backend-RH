@@ -252,6 +252,13 @@ class GymMembersService {
             await tx.payment.deleteMany({ where: { organizationId, memberId: id } });
             await tx.membership.deleteMany({ where: { organizationId, memberId: id } });
             await tx.notification.deleteMany({ where: { organizationId, memberId: id } });
+            const workoutIds = (
+                await tx.gymWorkoutPlan.findMany({ where: { organizationId, memberId: id }, select: { id: true } })
+            ).map((plan) => plan.id);
+            if (workoutIds.length > 0) {
+                await tx.gymWorkoutExercise.deleteMany({ where: { organizationId, workoutPlanId: { in: workoutIds } } });
+                await tx.gymWorkoutPlan.deleteMany({ where: { organizationId, memberId: id } });
+            }
             await tx.member.delete({ where: { id } });
         });
         return { message: 'Aluno excluído permanentemente' };

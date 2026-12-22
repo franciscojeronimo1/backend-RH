@@ -279,6 +279,63 @@ export const updateMembershipPlanSchema = z.object({
 
 const importFieldIndex = z.number().int().min(0).max(500).nullable().optional();
 
+const workoutExerciseFields = {
+    name: z.string().trim().min(1, { message: 'Informe o nome do exercício' }).max(80),
+    sets: z.string().trim().min(1, { message: 'Informe as séries' }).max(20),
+    reps: z.string().trim().min(1, { message: 'Informe as repetições' }).max(40),
+    notes: optionalText(200),
+};
+
+const workoutExerciseBody = z.object(workoutExerciseFields).strict();
+
+/** 0 = segunda-feira … 6 = domingo. */
+const dayOfWeek = z
+    .number()
+    .int({ message: 'Use um número inteiro' })
+    .min(0, { message: 'Dia da semana deve ser de 0 (segunda) a 6 (domingo)' })
+    .max(6, { message: 'Dia da semana deve ser de 0 (segunda) a 6 (domingo)' });
+
+export const createGymWorkoutSchema = z.object({
+    body: z
+        .object({
+            dayOfWeek,
+            name: z.string().trim().min(2, { message: 'Informe o nome do treino' }).max(80),
+            exercises: z.array(workoutExerciseBody).max(40).optional(),
+        })
+        .strict(),
+});
+
+export const updateGymWorkoutSchema = z.object({
+    body: z
+        .object({
+            dayOfWeek: dayOfWeek.optional(),
+            name: z.string().trim().min(2, { message: 'Informe o nome do treino' }).max(80).optional(),
+            exercises: z.array(workoutExerciseBody).max(40).optional(),
+        })
+        .strict()
+        .refine((body) => body.dayOfWeek !== undefined || body.name !== undefined || body.exercises !== undefined, {
+            message: 'Informe o que deseja alterar',
+        }),
+});
+
+export const createGymWorkoutExerciseSchema = z.object({
+    body: workoutExerciseBody,
+});
+
+export const updateGymWorkoutExerciseSchema = z.object({
+    body: z
+        .object({
+            name: workoutExerciseFields.name.optional(),
+            sets: workoutExerciseFields.sets.optional(),
+            reps: workoutExerciseFields.reps.optional(),
+            notes: workoutExerciseFields.notes,
+        })
+        .strict()
+        .refine((body) => body.name !== undefined || body.sets !== undefined || body.reps !== undefined || body.notes !== undefined, {
+            message: 'Informe o que deseja alterar',
+        }),
+});
+
 /** Importação de alunos (arquivo em base64; mapeamento coluna → campo opcional). */
 export const importGymMembersSchema = z.object({
     body: z

@@ -91,6 +91,10 @@ import {
     createGymExpenseSchema,
     updateGymExpenseSchema,
     updateRecurringExpenseSchema,
+    createGymWorkoutSchema,
+    updateGymWorkoutSchema,
+    createGymWorkoutExerciseSchema,
+    updateGymWorkoutExerciseSchema,
 } from './schemas/gymSchema';
 import {
     gymController,
@@ -197,6 +201,16 @@ router.get("/gym/members/:id/memberships", ...gymAuth, gymController.listMembers
 router.post("/gym/members/:id/memberships", ...gymAuth, validateSchema(createMembershipSchema), gymController.createMembership);
 router.post("/gym/memberships/:membershipId/cancel", ...gymAdmin, gymController.cancelMembership);
 router.get("/gym/members/:id/payments", ...gymAuth, gymController.listMemberPayments);
+// Treinos da semana do aluno (admin e funcionário)
+router.get("/gym/members/:id/workouts", ...gymAuth, gymController.listWorkouts);
+router.post("/gym/members/:id/workouts", ...gymAuth, validateSchema(createGymWorkoutSchema), gymController.createWorkout);
+router.get("/gym/members/:id/workouts/pdf", ...gymAuth, gymController.workoutPdf);
+router.post("/gym/members/:id/workouts/whatsapp", ...gymAuth, gymController.sendWorkoutWhatsapp);
+router.patch("/gym/workouts/:workoutId", ...gymAuth, validateSchema(updateGymWorkoutSchema), gymController.updateWorkout);
+router.delete("/gym/workouts/:workoutId", ...gymAuth, gymController.deleteWorkout);
+router.post("/gym/workouts/:workoutId/exercises", ...gymAuth, validateSchema(createGymWorkoutExerciseSchema), gymController.createWorkoutExercise);
+router.patch("/gym/workout-exercises/:exerciseId", ...gymAuth, validateSchema(updateGymWorkoutExerciseSchema), gymController.updateWorkoutExercise);
+router.delete("/gym/workout-exercises/:exerciseId", ...gymAuth, gymController.deleteWorkoutExercise);
 router.post("/gym/payments/:paymentId/pay", ...gymAuth, validateSchema(payPaymentSchema), gymController.payPayment);
 router.get("/gym/mercadopago", ...gymAdmin, gymController.mercadoPagoStatus);
 router.post("/gym/mercadopago/authorize", ...gymAdmin, gymController.mercadoPagoAuthorize);

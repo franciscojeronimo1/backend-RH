@@ -68,6 +68,8 @@ model Organization{
   todayActionDismissals      TodayActionDismissal[]
   gymExpenses                GymExpense[]
   gymRecurringExpenses       GymRecurringExpense[]
+  gymWorkoutPlans            GymWorkoutPlan[]
+  gymWorkoutExercises        GymWorkoutExercise[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -550,6 +552,7 @@ model Member {
   credentials              MemberCredential[]
   credentialEnrollRequests CredentialEnrollRequest[]
   notifications            Notification[]
+  workoutPlans             GymWorkoutPlan[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -891,6 +894,44 @@ model MercadoPagoConnection {
 
   @@index([mpUserId])
 }
+/// Treino de um dia da semana do aluno. dayOfWeek: 0 = segunda … 6 = domingo.
+model GymWorkoutPlan {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberId       String
+  member         Member       @relation(fields: [memberId], references: [id], onDelete: NoAction)
+  /// 0 = segunda-feira … 6 = domingo
+  dayOfWeek      Int
+  name           String
+  exercises      GymWorkoutExercise[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([memberId, dayOfWeek])
+  @@index([organizationId, memberId])
+}
+
+/// Exercício em texto (sem foto/GIF nesta fase).
+model GymWorkoutExercise {
+  id             String         @id @default(uuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workoutPlanId  String
+  workoutPlan    GymWorkoutPlan @relation(fields: [workoutPlanId], references: [id], onDelete: Cascade)
+  name           String
+  sets           String
+  reps           String
+  notes          String?
+  sortOrder      Int            @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([organizationId, workoutPlanId])
+}
+
 model PasswordResetToken {
   id        String    @id @default(uuid())
   userId    String

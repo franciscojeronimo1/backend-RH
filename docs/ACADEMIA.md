@@ -34,9 +34,12 @@ UPDATE "Organization" SET "businessType" = 'GYM', "billingExempt" = true WHERE i
   em `MemberCredential` PASSWORD na migração e no cadastro.
 - `CredentialEnrollRequest`: fila de cadastro de digital (front pede → agente conclui via API).
 - `GymSettings` e `Notification`: regras automáticas e avisos.
+- `GymWorkoutPlan`: treino de um dia da semana do aluno (`dayOfWeek` 0 = segunda … 6 = domingo, único por aluno).
+  Pertence à organização. `GymWorkoutExercise`: nome, séries, repetições e observações, só texto (sem foto/GIF).
 - Aluno nunca é apagado: `DELETE /gym/members/:id` só desativa (`INACTIVE`, motivo `MANUAL`) e preserva o
-  histórico. No banco, as FKs de matrículas, mensalidades, acessos, credenciais e avisos para `Member` são
-  `NO ACTION` (sem cascade), então um `DELETE` direto em `Member` com histórico falha.
+  histórico. No banco, as FKs de matrículas, mensalidades, acessos, credenciais, avisos e treinos para `Member` são
+  `NO ACTION` (sem cascade), então um `DELETE` direto em `Member` com histórico falha. A exclusão definitiva do aluno
+  apaga os treinos e exercícios dele antes de remover o cadastro.
 
 ## Importação de alunos (Secullum / planilha)
 - Tela: Alunos → **Importar** (só administrador). API: `POST /gym/members/import/preview` (não grava) e
@@ -190,8 +193,20 @@ Migração: `20261128160000_gym_access_control`.
 - Alertas: resumo diário, Pix recebido, acesso negado, plano vencendo, aluno em risco, despesas do dia (recorrentes).
 - Digest Telegram: horário fixo ~23:00 Brasília (fim do dia). Na Vercel (Hobby) vai junto no `/gym/cron` diário (`0 2 * * *` UTC). Em servidor sempre ligado, node-cron às 23:05. Sem escolha de horário no painel.
 
+## Treinos da semana
+- Ficha do aluno → aba **Treinos da semana**. Admin e funcionário da academia (`gymAuth`).
+- API: `GET/POST /gym/members/:id/workouts`, `PATCH/DELETE /gym/workouts/:workoutId`,
+  `POST /gym/workouts/:workoutId/exercises`, `PATCH/DELETE /gym/workout-exercises/:exerciseId`.
+- PDF da semana inteira: `GET /gym/members/:id/workouts/pdf` (pdfkit, gerado em memória).
+- Envio: `POST /gym/members/:id/workouts/whatsapp` gera o PDF e devolve o link `wa.me` com o texto do treino.
+  O sistema ainda não tem API oficial do WhatsApp (os lembretes usam Telegram; o WhatsApp do painel só abre a conversa).
+  A tela baixa o PDF e abre o WhatsApp para a pessoa anexar o arquivo e confirmar o envio.
+- Sem treino cadastrado, o PDF e o envio respondem 400.
+- Testes: `tests/workout.test.ts` (CRUD com banco falso, sem Neon, e conteúdo do PDF).
+
 ## Ainda não implementado
 - Bridge real EasyInner (DLL) no agente Windows.
 - Criptografia AES do `template` biométrico via env dedicada (hoje armazena base64).
 - Reconhecimento facial (`FACE`).
 - Canal WhatsApp oficial (add-on futuro).
+- Fotos e GIFs dos exercícios do treino (fase 2).

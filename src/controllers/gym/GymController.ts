@@ -22,6 +22,7 @@ import { MercadoPagoAccountService } from '../../services/gym/pix/MercadoPagoAcc
 import { GymMemberImportService } from '../../services/gym/import/GymMemberImportService';
 import { GymExpensesService } from '../../services/gym/GymExpensesService';
 import { GymTelegramService } from '../../services/gym/telegram/GymTelegramService';
+import { GymWorkoutService } from '../../services/gym/workout/GymWorkoutService';
 
 type Handler = (req: Request, res: Response, orgId: string) => Promise<unknown>;
 
@@ -276,6 +277,45 @@ export const gymController = {
 
     markAllNotificationsRead: gym(async (_req, res, orgId) =>
         res.json(await new GymNotificationService().markAllRead(orgId))
+    ),
+
+    listWorkouts: gym(async (req, res, orgId) =>
+        res.json(await new GymWorkoutService().list(orgId, String(req.params.id)))
+    ),
+
+    createWorkout: gym(async (req, res, orgId) =>
+        res.status(201).json(await new GymWorkoutService().create(orgId, String(req.params.id), req.body))
+    ),
+
+    updateWorkout: gym(async (req, res, orgId) =>
+        res.json(await new GymWorkoutService().update(orgId, String(req.params.workoutId), req.body))
+    ),
+
+    deleteWorkout: gym(async (req, res, orgId) =>
+        res.json(await new GymWorkoutService().remove(orgId, String(req.params.workoutId)))
+    ),
+
+    createWorkoutExercise: gym(async (req, res, orgId) =>
+        res.status(201).json(await new GymWorkoutService().addExercise(orgId, String(req.params.workoutId), req.body))
+    ),
+
+    updateWorkoutExercise: gym(async (req, res, orgId) =>
+        res.json(await new GymWorkoutService().updateExercise(orgId, String(req.params.exerciseId), req.body))
+    ),
+
+    deleteWorkoutExercise: gym(async (req, res, orgId) =>
+        res.json(await new GymWorkoutService().removeExercise(orgId, String(req.params.exerciseId)))
+    ),
+
+    workoutPdf: gym(async (req, res, orgId) => {
+        const { buffer, fileName } = await new GymWorkoutService().pdf(orgId, String(req.params.id));
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        return res.send(buffer);
+    }),
+
+    sendWorkoutWhatsapp: gym(async (req, res, orgId) =>
+        res.json(await new GymWorkoutService().whatsappHandoff(orgId, String(req.params.id)))
     ),
 };
 
