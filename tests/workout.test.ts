@@ -1,6 +1,7 @@
 import './helpers/noDbEnv';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { GymError } from '../src/services/gym/GymError';
 import { GymWorkoutService, type WorkoutDb } from '../src/services/gym/workout/GymWorkoutService';
 import { buildWorkoutPdf } from '../src/services/gym/workout/workoutPdf';
@@ -288,6 +289,16 @@ test('PDF da semana contém o aluno, o treino e o exercício', async () => {
     assert.match(decoded, /Ana Beatriz/);
     assert.match(decoded, /Supino/);
     assert.match(decoded, /Treino A - Peito/);
+});
+
+test('pdfkit carrega em CommonJS sem require de módulo ES', () => {
+    // A Vercel desliga require(esm). O pdfkit 0.21 puxa fontkit 3, que é só ESM, e derruba a função inteira.
+    const result = spawnSync(
+        process.execPath,
+        ['--no-experimental-require-module', '-e', "const PDFDocument = require('pdfkit'); if (typeof PDFDocument !== 'function') process.exit(2);"],
+        { encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr || result.stdout);
 });
 
 test('serviço gera PDF e prepara o link do WhatsApp', async () => {

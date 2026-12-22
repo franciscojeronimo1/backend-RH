@@ -197,7 +197,8 @@ Migração: `20261128160000_gym_access_control`.
 - Ficha do aluno → aba **Treinos da semana**. Admin e funcionário da academia (`gymAuth`).
 - API: `GET/POST /gym/members/:id/workouts`, `PATCH/DELETE /gym/workouts/:workoutId`,
   `POST /gym/workouts/:workoutId/exercises`, `PATCH/DELETE /gym/workout-exercises/:exerciseId`.
-- PDF da semana inteira: `GET /gym/members/:id/workouts/pdf` (pdfkit, gerado em memória).
+- PDF da semana inteira: `GET /gym/members/:id/workouts/pdf` (pdfkit 0.19.1, gerado em memória).
+  O backend compila para CommonJS e a Vercel não aceita `require()` de módulo ES. O pdfkit 0.21 depende do fontkit 3, que é só ESM, e isso derruba a função na inicialização. Não subir o pdfkit para 0.21 enquanto o servidor continuar em CommonJS.
 - Envio: `POST /gym/members/:id/workouts/whatsapp` gera o PDF e devolve o link `wa.me` com o texto do treino.
   O sistema ainda não tem API oficial do WhatsApp (os lembretes usam Telegram; o WhatsApp do painel só abre a conversa).
   A tela baixa o PDF e abre o WhatsApp para a pessoa anexar o arquivo e confirmar o envio.
