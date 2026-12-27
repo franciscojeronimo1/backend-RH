@@ -9,7 +9,8 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 import { GymError } from '../../services/gym/GymError';
 import { GymSettingsService } from '../../services/gym/GymSettingsService';
-import { GymDashboardService } from '../../services/gym/GymDashboardService';
+import { GymDashboardService, parseFinancePaymentKind } from '../../services/gym/GymDashboardService';
+import { parseFinanceListQuery } from '../../services/gym/financeMonthWindow';
 import { GymTodayActionsService } from '../../services/gym/GymTodayActionsService';
 import { GymMembersService, type MemberFilter } from '../../services/gym/GymMembersService';
 import { GymCheckInService } from '../../services/gym/GymCheckInService';
@@ -86,6 +87,20 @@ export const gymController = {
         }
         const month = String(req.query.month ?? dayjs().tz(APP_TIMEZONE).format('YYYY-MM'));
         return res.json({ summary: await new GymDashboardService().financeMonthSummary(orgId, month) });
+    }),
+
+    financePayments: gym(async (req, res, orgId) => {
+        if (req.user?.role !== 'ADMIN') {
+            return res.status(403).json({ error: 'Apenas administrador', message: 'Apenas administrador' });
+        }
+        const month = String(req.query.month ?? dayjs().tz(APP_TIMEZONE).format('YYYY-MM'));
+        const kind = parseFinancePaymentKind(String(req.query.kind ?? ''));
+        const listQuery = parseFinanceListQuery({
+            page: req.query.page,
+            limit: req.query.limit,
+            q: req.query.q,
+        });
+        return res.json(await new GymDashboardService().financeMonthPayments(orgId, month, kind, listQuery));
     }),
 
     listExpenses: gym(async (req, res, orgId) => {

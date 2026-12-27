@@ -179,6 +179,7 @@ router.get("/gym/dashboard", ...gymAuth, gymController.dashboard);
 router.get("/gym/actions/today", ...gymAuth, gymController.todayActions);
 router.post("/gym/actions/today/dismiss", ...gymAuth, gymController.dismissTodayAction);
 router.get("/gym/finance/summary", ...gymAdmin, gymController.financeSummary);
+router.get("/gym/finance/payments", ...gymAdmin, gymController.financePayments);
 router.get("/gym/finance/expenses", ...gymAdmin, gymController.listExpenses);
 router.post("/gym/finance/expenses", ...gymAdmin, validateSchema(createGymExpenseSchema), gymController.createExpense);
 router.patch("/gym/finance/expenses/:id", ...gymAdmin, validateSchema(updateGymExpenseSchema), gymController.updateExpense);

@@ -8,8 +8,12 @@ import { GymNotificationService } from './GymNotificationService';
 import { memberPublicSelect, withComputed } from './GymMembersService';
 import { dbDateToYmd, ymdToDbDate } from './gymDates';
 import { buildDebtors, buildMonthlySeries, fromCents, lastMonths, toCents } from './ownerDashboard';
-import { GymError } from './GymError';
 import { GymExpensesService } from './GymExpensesService';
+import { financeMonthWindow, type FinancePaymentKind } from './financeMonthWindow';
+
+export type FinancePaymentListQuery = { page: number; limit: number; q: string };
+
+export { parseFinancePaymentKind, type FinancePaymentKind } from './financeMonthWindow';
 
 /** Meses no gráfico do painel do dono (incluindo o atual). */
 const CHART_MONTHS = 6;
@@ -200,33 +204,41 @@ class GymDashboardService {
      * Resumo dos 3 KPIs por mês-calendário (receita recebida, a vencer no mês, vencidas no mês).
      * Inadimplentes/gráfico do painel continuam visão atual.
      */
-    async financeMonthSummary(organizationId: string, month: string) {
-        if (!/^\d{4}-\d{2}$/.test(month)) {
-            throw new GymError('Mês inválido. Use YYYY-MM.', 400);
-        }
-        const startYmd = `${month}-01`;
-        const monthEndYmd = dayjs.utc(startYmd).endOf('month').format('YYYY-MM-DD');
-        const monthStart = ymdToDbDate(startYmd);
-        const monthEnd = ymdToDbDate(monthEndYmd);
+    private monthPaymentWhere(organizationId: string, month: string, kind: FinancePaymentKind) {
         const todayYmd = dayjs().tz(APP_TIMEZONE).format('YYYY-MM-DD');
-        const today = ymdToDbDate(todayYmd);
-        const paidStart = dayjs.tz(startYmd, APP_TIMEZONE).startOf('day').toDate();
-        const paidEnd = dayjs.tz(monthEndYmd, APP_TIMEZONE).endOf('day').toDate();
+        const window = financeMonthWindow(month, todayYmd);
+        if (kind === 'paid') {
+            return {
+                organizationId,
+                status: 'PAID' as const,
+                paidAt: { gte: window.paidStart, lte: window.paidEnd },
+            };
+        }
+        if (kind === 'open') {
+            if (!window.openActive) return null;
+            return {
+                organizationId,
+                status: 'PENDING' as const,
+                dueDate: { gte: window.openDueFrom, lte: window.monthEnd },
+            };
+        }
+        return {
+            organizationId,
+            status: 'PENDING' as const,
+            dueDate: { gte: window.monthStart, lte: window.monthEnd, lt: window.today },
+        };
+    }
 
-        const openDueFrom = today > monthStart ? today : monthStart;
-        const openWhere =
-            openDueFrom <= monthEnd
-                ? { organizationId, status: 'PENDING' as const, dueDate: { gte: openDueFrom, lte: monthEnd } }
-                : null;
+    async financeMonthSummary(organizationId: string, month: string) {
+        const window = financeMonthWindow(month, dayjs().tz(APP_TIMEZONE).format('YYYY-MM-DD'));
+        const paidWhere = this.monthPaymentWhere(organizationId, month, 'paid')!;
+        const openWhere = this.monthPaymentWhere(organizationId, month, 'open');
+        const overdueWhere = this.monthPaymentWhere(organizationId, month, 'overdue')!;
         const emptyOpen = { _sum: { amount: null }, _count: 0 };
 
         const [paidAgg, openAgg, overdueAgg] = await Promise.all([
             prismaClient.payment.aggregate({
-                where: {
-                    organizationId,
-                    status: 'PAID',
-                    paidAt: { gte: paidStart, lte: paidEnd },
-                },
+                where: paidWhere,
                 _sum: { amount: true },
                 _count: true,
             }),
@@ -238,17 +250,13 @@ class GymDashboardService {
                   })
                 : Promise.resolve(emptyOpen),
             prismaClient.payment.aggregate({
-                where: {
-                    organizationId,
-                    status: 'PENDING',
-                    dueDate: { gte: monthStart, lte: monthEnd, lt: today },
-                },
+                where: overdueWhere,
                 _sum: { amount: true },
                 _count: true,
             }),
         ]);
 
-        const label = dayjs.utc(startYmd).locale('pt-br').format('MMM/YY');
+        const label = dayjs.utc(window.startYmd).locale('pt-br').format('MMM/YY');
 
         const { expensesTotal, expenseCount } = await new GymExpensesService().totalForMonth(organizationId, month);
         const revenue = fromCents(toCents(paidAgg._sum.amount));
@@ -266,6 +274,88 @@ class GymDashboardService {
             expensesTotal,
             expenseCount,
             netBalance,
+        };
+    }
+
+    /** Mensalidades que formam um dos totais do mês: pagas, ainda no prazo ou vencidas. */
+    async financeMonthPayments(
+        organizationId: string,
+        month: string,
+        kind: FinancePaymentKind,
+        query: FinancePaymentListQuery
+    ) {
+        financeMonthWindow(month, dayjs().tz(APP_TIMEZONE).format('YYYY-MM-DD'));
+        const where = this.monthPaymentWhere(organizationId, month, kind);
+        const empty = {
+            kind,
+            month,
+            count: 0,
+            total: 0,
+            matchedCount: 0,
+            page: query.page,
+            limit: query.limit,
+            hasMore: false,
+            payments: [],
+        };
+        if (!where) return empty;
+
+        const listWhere = query.q
+            ? { ...where, member: { name: { contains: query.q, mode: 'insensitive' as const } } }
+            : where;
+        const skip = (query.page - 1) * query.limit;
+
+        const [rows, monthAgg, matchedAgg] = await Promise.all([
+            prismaClient.payment.findMany({
+                where: listWhere,
+                select: {
+                    id: true,
+                    memberId: true,
+                    amount: true,
+                    dueDate: true,
+                    status: true,
+                    method: true,
+                    paidAt: true,
+                    member: { select: { name: true } },
+                    membership: { select: { planName: true } },
+                },
+                orderBy: kind === 'paid' ? [{ paidAt: 'desc' }, { createdAt: 'desc' }] : [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+                skip,
+                take: query.limit,
+            }),
+            prismaClient.payment.aggregate({
+                where,
+                _sum: { amount: true },
+                _count: true,
+            }),
+            query.q
+                ? prismaClient.payment.aggregate({
+                      where: listWhere,
+                      _count: true,
+                  })
+                : Promise.resolve(null),
+        ]);
+
+        const matchedCount = matchedAgg ? matchedAgg._count : monthAgg._count;
+        return {
+            kind,
+            month,
+            count: monthAgg._count,
+            total: fromCents(toCents(monthAgg._sum.amount)),
+            matchedCount,
+            page: query.page,
+            limit: query.limit,
+            hasMore: skip + rows.length < matchedCount,
+            payments: rows.map((row) => ({
+                id: row.id,
+                memberId: row.memberId,
+                memberName: row.member.name,
+                planName: row.membership?.planName ?? null,
+                amount: fromCents(toCents(row.amount)),
+                dueDate: dbDateToYmd(row.dueDate),
+                status: row.status,
+                method: row.method,
+                paidAt: row.paidAt ? row.paidAt.toISOString() : null,
+            })),
         };
     }
 }
