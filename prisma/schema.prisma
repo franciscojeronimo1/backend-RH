@@ -491,7 +491,9 @@ model GymSettings {
   deactivateOnPlanExpired Boolean @default(false)
   planExpiredGraceDays    Int     @default(5)
   notifyAtRisk            Boolean @default(true)
-  /// Anti-passback: bloqueia nova entrada liberada dentro deste intervalo (minutos).
+  /// Tempo entre entradas. Desligado por padrão; os minutos só valem com a regra ligada.
+  accessPassbackEnabled   Boolean @default(false)
+  /// Intervalo, em minutos, usado quando accessPassbackEnabled está ligado.
   accessPassbackMinutes   Int     @default(60)
   /// Bloqueia catraca se houver mensalidade vencida e não paga.
   accessBlockOnOverdue    Boolean @default(true)

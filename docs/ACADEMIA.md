@@ -173,7 +173,7 @@ conta dela. Sem conta conectada o Pix fica desligado (`pixEnabled: false`; o bot
 ### Painel (JWT de usuário)
 - `GET/POST /gym/access/devices`, `PATCH ...`, `POST .../rotate-token`
 - `GET /gym/members/:id/credentials`, senha/cartão/digital, `GET /gym/access/logs`
-- `GymSettings.accessPassbackMinutes`, `accessBlockOnOverdue`
+- `GymSettings.accessPassbackEnabled` (padrão desligado), `accessPassbackMinutes`, `accessBlockOnOverdue`
 
 ### Agente local (`Authorization: Bearer <token do equipamento>`)
 - `POST /gym/access/validate` — `{ credentialType, value }` → `{ allow, message, ... }`

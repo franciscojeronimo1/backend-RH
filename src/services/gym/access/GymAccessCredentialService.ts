@@ -233,7 +233,7 @@ class GymAccessCredentialService {
 
         return {
             generatedAt: new Date().toISOString(),
-            passbackMinutes: settings?.accessPassbackMinutes ?? 60,
+            passbackMinutes: settings?.accessPassbackEnabled ? settings.accessPassbackMinutes : 0,
             blockOnOverdue: settings?.accessBlockOnOverdue ?? true,
             planGraceDays: settings?.planExpiredGraceDays ?? 5,
             entries,

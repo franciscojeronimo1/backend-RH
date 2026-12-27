@@ -14,6 +14,7 @@ export const updateGymSettingsSchema = z.object({
             deactivateOnPlanExpired: z.boolean().optional(),
             planExpiredGraceDays: days(0, 90).optional(),
             notifyAtRisk: z.boolean().optional(),
+            accessPassbackEnabled: z.boolean().optional(),
             accessPassbackMinutes: days(1, 24 * 60).optional(),
             accessBlockOnOverdue: z.boolean().optional(),
             telegramDigestEnabled: z.boolean().optional(),

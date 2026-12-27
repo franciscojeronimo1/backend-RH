@@ -2,6 +2,7 @@ import type { AccessDenialCode, CredentialType } from '../../../../generated/pri
 import { prismaClient } from '../../../config/prismaClient';
 import { parseLocalDate, diffCalendarDaysInAppTimezone } from '../../../utils/dateUtils';
 import { GymSettingsService } from '../GymSettingsService';
+import { accessPassbackWindowMs } from '../memberRules';
 import { memberPublicSelect } from '../GymMembersService';
 import { dbDateToYmd, todayYmd, ymdToDbDate } from '../gymDates';
 import { GymAccessCredentialService } from './GymAccessCredentialService';
@@ -111,20 +112,22 @@ class GymAccessValidateService {
             }
         }
 
-        const passbackMs = settings.accessPassbackMinutes * 60 * 1000;
-        const recent = await prismaClient.accessEvent.findFirst({
-            where: {
-                organizationId: input.organizationId,
-                memberId: member.id,
-                deviceId: input.deviceId,
-                direction: 'IN',
-                result: 'GRANTED',
-                occurredAt: { gte: new Date(now.getTime() - passbackMs) },
-            },
-            orderBy: { occurredAt: 'desc' },
-        });
-        if (recent) {
-            return deny('DUPLICADO', member.id, member.name);
+        const passbackMs = accessPassbackWindowMs(settings.accessPassbackEnabled, settings.accessPassbackMinutes);
+        if (passbackMs > 0) {
+            const recent = await prismaClient.accessEvent.findFirst({
+                where: {
+                    organizationId: input.organizationId,
+                    memberId: member.id,
+                    deviceId: input.deviceId,
+                    direction: 'IN',
+                    result: 'GRANTED',
+                    occurredAt: { gte: new Date(now.getTime() - passbackMs) },
+                },
+                orderBy: { occurredAt: 'desc' },
+            });
+            if (recent) {
+                return deny('DUPLICADO', member.id, member.name);
+            }
         }
 
         // INACTIVE já foi negado acima; aqui só ACTIVE | AT_RISK.

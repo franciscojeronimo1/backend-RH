@@ -11,6 +11,7 @@ export interface UpdateGymSettingsData {
     deactivateOnPlanExpired?: boolean;
     planExpiredGraceDays?: number;
     notifyAtRisk?: boolean;
+    accessPassbackEnabled?: boolean;
     accessPassbackMinutes?: number;
     accessBlockOnOverdue?: boolean;
     telegramDigestEnabled?: boolean;

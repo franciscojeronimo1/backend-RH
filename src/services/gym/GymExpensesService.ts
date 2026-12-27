@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import type { GymExpenseCategory } from '../../../generated/prisma/client';
 import { prismaClient } from '../../config/prismaClient';
 import { GymError } from './GymError';
-import { dbDateToYmd, ymdToDbDate } from './gymDates';
+import { dbDateToYmd, todayYmd, ymdToDbDate } from './gymDates';
 import { fromCents, toCents } from './ownerDashboard';
 
 type ExpenseInput = {
@@ -42,6 +42,7 @@ function serializeExpense(row: {
     category: GymExpenseCategory;
     paidOn: Date;
     recurringExpenseId: string | null;
+    recurringExpense?: { active: boolean } | null;
     createdAt: Date;
     updatedAt: Date;
 }) {
@@ -52,10 +53,15 @@ function serializeExpense(row: {
         category: row.category,
         paidOn: dbDateToYmd(row.paidOn),
         recurringExpenseId: row.recurringExpenseId,
+        recurringActive: row.recurringExpense?.active === true,
         createdAt: row.createdAt.toISOString(),
         updatedAt: row.updatedAt.toISOString(),
     };
 }
+
+const expenseWithRecurring = {
+    recurringExpense: { select: { active: true } },
+} as const;
 
 function serializeRecurring(row: {
     id: string;
@@ -121,6 +127,7 @@ class GymExpensesService {
         const rows = await prismaClient.gymExpense.findMany({
             where: { organizationId, paidOn: { gte, lte } },
             orderBy: [{ paidOn: 'desc' }, { createdAt: 'desc' }],
+            include: expenseWithRecurring,
         });
         return rows.map(serializeExpense);
     }
@@ -166,6 +173,7 @@ class GymExpensesService {
                     recurringExpenseId: template.id,
                     paidOn: { gte: ymdToDbDate(`${month}-01`), lte: ymdToDbDate(dayjs.utc(`${month}-01`).endOf('month').format('YYYY-MM-DD')) },
                 },
+                include: expenseWithRecurring,
             });
             if (!created) throw new GymError('Não foi possível gerar o lançamento do mês.', 500);
             return serializeExpense(created);
@@ -184,19 +192,73 @@ class GymExpensesService {
         return serializeExpense(row);
     }
 
+    /** Mês atual e meses seguintes já gerados acompanham o valor da despesa fixa. Meses passados ficam como estavam. */
+    private async syncOpenRecurringExpenses(
+        organizationId: string,
+        recurringExpenseId: string,
+        data: { amount?: number; description?: string; category?: GymExpenseCategory }
+    ) {
+        const from = ymdToDbDate(`${todayYmd().slice(0, 7)}-01`);
+        const patch = {
+            ...(data.amount !== undefined ? { amount: data.amount } : {}),
+            ...(data.description !== undefined ? { description: data.description } : {}),
+            ...(data.category !== undefined ? { category: data.category } : {}),
+        };
+        if (Object.keys(patch).length === 0) return;
+        await prismaClient.gymExpense.updateMany({
+            where: { organizationId, recurringExpenseId, paidOn: { gte: from } },
+            data: patch,
+        });
+    }
+
     async update(organizationId: string, id: string, data: Partial<ExpenseInput>) {
         const existing = await prismaClient.gymExpense.findFirst({ where: { id, organizationId } });
         if (!existing) throw new GymError('Despesa não encontrada.', 404);
+        if (data.amount !== undefined && (data.amount <= 0 || data.amount > 1_000_000)) {
+            throw new GymError('Valor inválido.', 400);
+        }
+        const description = data.description !== undefined ? data.description.trim() : undefined;
+        if (description !== undefined && !description) throw new GymError('Descrição é obrigatória.', 400);
+
         const row = await prismaClient.gymExpense.update({
             where: { id },
             data: {
                 ...(data.amount !== undefined ? { amount: data.amount } : {}),
-                ...(data.description !== undefined ? { description: data.description.trim() } : {}),
+                ...(description !== undefined ? { description } : {}),
                 ...(data.category !== undefined ? { category: data.category } : {}),
                 ...(data.paidOn !== undefined ? { paidOn: ymdToDbDate(data.paidOn) } : {}),
             },
+            include: expenseWithRecurring,
         });
-        return serializeExpense(row);
+
+        const paidYmd = dbDateToYmd(row.paidOn);
+        const currentMonth = todayYmd().slice(0, 7);
+        if (existing.recurringExpenseId && paidYmd && paidYmd.slice(0, 7) >= currentMonth) {
+            const template = await prismaClient.gymRecurringExpense.findFirst({
+                where: { id: existing.recurringExpenseId, organizationId, active: true },
+            });
+            if (template) {
+                await prismaClient.gymRecurringExpense.update({
+                    where: { id: template.id },
+                    data: {
+                        ...(data.amount !== undefined ? { amount: data.amount } : {}),
+                        ...(description !== undefined ? { description } : {}),
+                        ...(data.category !== undefined ? { category: data.category } : {}),
+                    },
+                });
+                await this.syncOpenRecurringExpenses(organizationId, template.id, {
+                    amount: data.amount,
+                    description,
+                    category: data.category,
+                });
+            }
+        }
+
+        const fresh = await prismaClient.gymExpense.findFirst({
+            where: { id, organizationId },
+            include: expenseWithRecurring,
+        });
+        return serializeExpense(fresh ?? row);
     }
 
     async remove(organizationId: string, id: string) {
@@ -256,11 +318,17 @@ class GymExpensesService {
     async updateRecurring(organizationId: string, id: string, data: Partial<RecurringInput & { active: boolean }>) {
         const existing = await prismaClient.gymRecurringExpense.findFirst({ where: { id, organizationId } });
         if (!existing) throw new GymError('Despesa fixa não encontrada.', 404);
+        if (data.amount !== undefined && (data.amount <= 0 || data.amount > 1_000_000)) {
+            throw new GymError('Valor inválido.', 400);
+        }
+        const description = data.description !== undefined ? data.description.trim() : undefined;
+        if (description !== undefined && !description) throw new GymError('Descrição é obrigatória.', 400);
+
         const row = await prismaClient.gymRecurringExpense.update({
             where: { id },
             data: {
                 ...(data.amount !== undefined ? { amount: data.amount } : {}),
-                ...(data.description !== undefined ? { description: data.description.trim() } : {}),
+                ...(description !== undefined ? { description } : {}),
                 ...(data.category !== undefined ? { category: data.category } : {}),
                 ...(data.dayOfMonth !== undefined
                     ? { dayOfMonth: Math.min(28, Math.max(1, data.dayOfMonth)) }
@@ -268,6 +336,13 @@ class GymExpensesService {
                 ...(data.active !== undefined ? { active: data.active } : {}),
             },
         });
+        if (row.active) {
+            await this.syncOpenRecurringExpenses(organizationId, row.id, {
+                amount: data.amount,
+                description,
+                category: data.category,
+            });
+        }
         return serializeRecurring(row);
     }
 

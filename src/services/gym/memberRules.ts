@@ -27,6 +27,7 @@ export interface GymRuleSettings {
 
 export const DEFAULT_GYM_SETTINGS: GymRuleSettings & {
     autoReactivateOnCheckIn: boolean;
+    accessPassbackEnabled: boolean;
     accessPassbackMinutes: number;
     accessBlockOnOverdue: boolean;
 } = {
@@ -38,9 +39,16 @@ export const DEFAULT_GYM_SETTINGS: GymRuleSettings & {
     deactivateOnPlanExpired: false,
     planExpiredGraceDays: 5,
     notifyAtRisk: true,
+    accessPassbackEnabled: false,
     accessPassbackMinutes: 60,
     accessBlockOnOverdue: true,
 };
+
+/** 0 = regra desligada. Com a regra ligada, devolve a janela em milissegundos. */
+export function accessPassbackWindowMs(enabled: boolean, minutes: number): number {
+    if (!enabled || !Number.isFinite(minutes) || minutes < 1) return 0;
+    return minutes * 60 * 1000;
+}
 
 export interface MemberSnapshot {
     id: string;

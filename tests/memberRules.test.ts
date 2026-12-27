@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evaluateMember, DEFAULT_GYM_SETTINGS, type MemberSnapshot } from '../src/services/gym/memberRules';
+import { evaluateMember, DEFAULT_GYM_SETTINGS, accessPassbackWindowMs, type MemberSnapshot } from '../src/services/gym/memberRules';
 
 const NOW = new Date('2026-11-21T15:00:00-03:00');
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
@@ -127,6 +127,12 @@ test('virada do dia usa fuso de São Paulo (presença às 23h conta como o dia c
 });
 
 import { planEndYmd, addToYmd } from '../src/services/gym/gymDates';
+
+test('tempo entre entradas fica desligado por padrão e só conta minutos quando ligado', () => {
+    assert.equal(DEFAULT_GYM_SETTINGS.accessPassbackEnabled, false);
+    assert.equal(accessPassbackWindowMs(false, 60), 0);
+    assert.equal(accessPassbackWindowMs(true, 60), 60 * 60 * 1000);
+});
 
 test('vencimento do plano: mensal começando 15/01 vale até 14/02; trimestral; diária', () => {
     assert.equal(planEndYmd('2026-01-15', 1, 0), '2026-02-14');
