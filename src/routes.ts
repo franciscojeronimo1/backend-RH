@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { CreateUserController } from './controllers/user/CreateUserController';
 import { CreateStaffController } from './controllers/user/CreateStaffController';
 import { ListUsersController } from './controllers/user/ListUsersController';
 import { GetUserByIdController } from './controllers/user/GetUserByIdController';
@@ -10,7 +9,6 @@ import { StartTimeRecordController } from './controllers/timeRecord/StartTimeRec
 import { StopTimeRecordController } from './controllers/timeRecord/StopTimeRecordController';
 import { ListTimeRecordsController } from './controllers/timeRecord/ListTimeRecordsController';
 import { GetSummaryController } from './controllers/timeRecord/GetSummaryController';
-import { CreateOrganizationController } from './controllers/organization/CreateOrganizationController';
 import { GetOrganizationController } from './controllers/organization/GetOrganizationController';
 import { UpdateOrganizationController } from './controllers/organization/UpdateOrganizationController';
 import { CreateProductController } from './controllers/product/CreateProductController';
@@ -58,17 +56,17 @@ import { authMiddleware } from './middlewares/authMiddleware';
 import { tenantMiddleware } from './middlewares/tenantMiddleware';
 import { roleMiddleware } from './middlewares/roleMiddleware';
 import { premiumMiddleware } from './middlewares/premiumMiddleware';
-import { loginLimiter, createUserLimiter, passwordResetLimiter } from './middlewares/rateLimiter';
+import { loginLimiter, passwordResetLimiter, inviteLimiter } from './middlewares/rateLimiter';
 import { PasswordResetController } from './controllers/auth/PasswordResetController';
 import { forgotPasswordSchema, resetPasswordSchema } from './schemas/passwordResetSchema';
-import { createUserSchema, createStaffSchema, updateUserSchema } from './schemas/userSchema';
+import { createStaffSchema, updateUserSchema } from './schemas/userSchema';
 import { loginSchema } from './schemas/authSchema';
 import { createProductSchema, updateProductSchema } from './schemas/productSchema';
 import { importProductsSchema } from './schemas/importProductsSchema';
 import { createCategorySchema, updateCategorySchema } from './schemas/categorySchema';
 import { createClientSchema, updateClientSchema } from './schemas/clientSchema';
 import { createBookletSchema, updateBookletParcelSchema } from './schemas/bookletSchema';
-import { createStockEntrySchema, createStockEntriesBatchSchema, createStockExitSchema, createStockExitsBatchSchema, updateStockEntrySchema, updateStockExitSchema, createOrganizationSchema } from './schemas/stockSchema';
+import { createStockEntrySchema, createStockEntriesBatchSchema, createStockExitSchema, createStockExitsBatchSchema, updateStockEntrySchema, updateStockExitSchema } from './schemas/stockSchema';
 import { updateOrganizationSchema } from './schemas/organizationSchema';
 import {
     updateGymSettingsSchema,
@@ -108,6 +106,10 @@ import { gymAccessController } from './controllers/gym/GymAccessController';
 import { accessAgentMiddleware } from './middlewares/accessAgentMiddleware';
 import { requireGym, requireStandard, blockIfBillingExempt } from './middlewares/businessTypeMiddleware';
 
+import { platformRouter } from './platformRoutes';
+import { InviteController } from './controllers/platform/InviteController';
+import { acceptInviteSchema, inviteTokenSchema } from './schemas/platformSchema';
+
 const router = Router();
 
 // Health check (sem auth, sem rate limit pesado) - front pode chamar no load do app para aquecer o banco
@@ -117,27 +119,26 @@ router.get("/health", asyncHandler(new HealthController().handle));
 router.post("/auth/login", loginLimiter, validateSchema(loginSchema), asyncHandler(new LoginController().handle));
 router.post("/auth/forgot-password", passwordResetLimiter, validateSchema(forgotPasswordSchema), asyncHandler(new PasswordResetController().forgot));
 router.post("/auth/reset-password", passwordResetLimiter, validateSchema(resetPasswordSchema), asyncHandler(new PasswordResetController().reset));
-// Rota pública: cria ADMIN (apenas para criar o primeiro administrador)
-router.post("/users", createUserLimiter, validateSchema(createUserSchema), asyncHandler(new CreateUserController().handle));
+// Contas de clientes só são criadas pelo painel do dono da plataforma (/platform)
+router.post("/auth/invite/check", inviteLimiter, validateSchema(inviteTokenSchema), new InviteController().check);
+router.post("/auth/invite/accept", inviteLimiter, validateSchema(acceptInviteSchema), new InviteController().accept);
+router.use("/platform", platformRouter);
 
 // ========== Rotas FREE (conta + área de pagamento) ==========
 // Usuários - conta
-router.get("/users", authMiddleware, asyncHandler(new ListUsersController().handle));
-router.get("/users/:id", authMiddleware, asyncHandler(new GetUserByIdController().handle));
-router.put("/users/:id", authMiddleware, validateSchema(updateUserSchema), asyncHandler(new UpdateUserController().handle));
+router.get("/users", authMiddleware, tenantMiddleware, asyncHandler(new ListUsersController().handle));
+router.get("/users/:id", authMiddleware, tenantMiddleware, asyncHandler(new GetUserByIdController().handle));
+router.put("/users/:id", authMiddleware, tenantMiddleware, validateSchema(updateUserSchema), asyncHandler(new UpdateUserController().handle));
 
 // Organização - conta
 router.get("/organizations", authMiddleware, tenantMiddleware, asyncHandler(new GetOrganizationController().handle));
-router.put("/organizations", authMiddleware, tenantMiddleware, validateSchema(updateOrganizationSchema), asyncHandler(new UpdateOrganizationController().handle));
+router.put("/organizations", authMiddleware, tenantMiddleware, roleMiddleware(['ADMIN']), validateSchema(updateOrganizationSchema), asyncHandler(new UpdateOrganizationController().handle));
 
 // Assinatura - área de pagamento (FREE acessa para ver plano e fazer upgrade)
 router.get("/subscription", authMiddleware, tenantMiddleware, asyncHandler(new GetSubscriptionController().handle));
 router.get("/subscription/test", authMiddleware, tenantMiddleware, roleMiddleware(['ADMIN']), asyncHandler(new TestStripeController().handle));
 router.post("/subscription/checkout", authMiddleware, tenantMiddleware, blockIfBillingExempt, asyncHandler(new CreateCheckoutController().handle));
 router.post("/subscription/portal", authMiddleware, tenantMiddleware, blockIfBillingExempt, asyncHandler(new CreatePortalSessionController().handle));
-
-// Rotas públicas de criação
-router.post("/organizations", authMiddleware, validateSchema(createOrganizationSchema), asyncHandler(new CreateOrganizationController().handle));
 
 // Clientes (FREE — núcleo ISP; ADMIN e STAFF autenticados)
 router.get("/clients", authMiddleware, tenantMiddleware, requireStandard, asyncHandler(new ListClientsController().handle));

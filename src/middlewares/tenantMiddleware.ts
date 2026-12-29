@@ -20,6 +20,8 @@ export const tenantMiddleware = async (
             where: { id: req.user.id },
             select: {
                 id: true,
+                email: true,
+                role: true,
                 organizationId: true,
                 organization: { select: { businessType: true, billingExempt: true } },
             },
@@ -37,6 +39,9 @@ export const tenantMiddleware = async (
 
         // Adicionar organizationId ao request
         req.user.organizationId = user.organizationId;
+        // O papel vem do banco a cada requisição: mudanças valem na hora, sem esperar o token expirar
+        req.user.role = user.role;
+        req.user.email = user.email;
         req.user.businessType = user.organization?.businessType ?? 'STANDARD';
         req.user.billingExempt = user.organization?.billingExempt ?? false;
 

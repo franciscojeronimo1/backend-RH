@@ -34,11 +34,21 @@ export const passwordResetLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-// Rate limiter para criação de usuários
-export const createUserLimiter = rateLimit({
-    windowMs: 60 * 60 * 1000, // 1 hora
-    max: 5, // máximo de 5 criações de usuário por IP por hora
-    message: 'Muitas tentativas de criação de conta. Tente novamente em 1 hora.',
+// Rate limiter do acesso ao painel do dono da plataforma (a conta também bloqueia no banco)
+export const platformAuthLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    message: { error: 'Muitas tentativas', message: 'Muitas tentativas. Tente novamente em 15 minutos.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+});
+
+// Rate limiter do convite de primeiro acesso
+export const inviteLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: { error: 'Muitas tentativas', message: 'Muitas tentativas. Tente novamente em 15 minutos.' },
     standardHeaders: true,
     legacyHeaders: false,
 });

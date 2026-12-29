@@ -1,42 +1,23 @@
 import { prismaClient } from '../../config/prismaClient';
 
 class ListUsersService {
-    async execute(userRole: string, userId?: string) {
-        // STAFF só vê seus próprios dados e os STAFF que ele criou (se houver)
-        if (userRole === 'STAFF' && userId) {
-            const users = await prismaClient.user.findMany({
-                where: {
-                    OR: [
-                        { id: userId }, // Próprio usuário
-                        { createdById: userId }, // STAFF criados por ele (se for ADMIN que virou STAFF)
-                    ]
-                },
-                select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                    role: true,
-                    createdById: true,
-                    createdAt: true,
-                    updatedAt: true,
-                },
-                orderBy: {
-                    createdAt: 'desc',
-                },
-            });
-            return users;
+    async execute(userId: string) {
+        const current = await prismaClient.user.findUnique({
+            where: { id: userId },
+            select: { id: true, role: true, organizationId: true },
+        });
+        if (!current) {
+            throw new Error('Usuário não encontrado');
         }
 
-        // ADMIN vê a si mesmo e apenas os STAFF (colaboradores) que ele criou
+        // Cada um vê a si mesmo; o ADMIN também vê os STAFF que criou na mesma empresa
         const users = await prismaClient.user.findMany({
-            where: userId
-                ? {
-                      OR: [
-                          { id: userId }, // Próprio usuário
-                          { createdById: userId }, // Colaboradores criados por este ADMIN
-                      ],
-                  }
-                : undefined,
+            where: {
+                organizationId: current.organizationId,
+                OR: current.role === 'ADMIN'
+                    ? [{ id: current.id }, { createdById: current.id, role: 'STAFF' }]
+                    : [{ id: current.id }],
+            },
             select: {
                 id: true,
                 name: true,
@@ -56,4 +37,3 @@ class ListUsersService {
 }
 
 export { ListUsersService };
-

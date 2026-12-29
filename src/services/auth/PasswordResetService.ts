@@ -86,6 +86,8 @@ export class PasswordResetService {
             prismaClient.passwordResetToken.deleteMany({
                 where: { userId: record.userId },
             }),
+            // Quem definiu a senha por aqui não precisa mais do convite de primeiro acesso
+            prismaClient.userInvite.deleteMany({ where: { userId: record.userId } }),
         ]);
     }
 

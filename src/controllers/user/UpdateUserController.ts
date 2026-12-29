@@ -13,8 +13,7 @@ class UpdateUserController {
     const user = await updateUserService.execute(
       id as unknown as string,
       { name, email, password, role },
-      req.user.id,
-      req.user.role
+      req.user.id
     );
     return res.json({ message: "Usuário atualizado com sucesso", user });
   }

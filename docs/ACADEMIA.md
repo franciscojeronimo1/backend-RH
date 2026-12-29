@@ -5,7 +5,8 @@
 - `GYM`: somente o módulo Academia. Rotas de clientes, carnês, ponto, categorias, produtos e estoque respondem 403
   (`code: BUSINESS_TYPE_NOT_ALLOWED`). Usuários, organização e assinatura continuam disponíveis na API
   (login/perfil), mas o front não mostra a tela de Administração para academias.
-- Não há tela para trocar o tipo: é marcado direto no banco.
+- O tipo é escolhido ao criar o cliente no painel da plataforma (veja `docs/PLATAFORMA.md`).
+  Para trocar depois, ainda é direto no banco.
 
 ## Cobrança manual (`Organization.billingExempt`)
 - `true`: `premiumMiddleware` libera tudo; `GET /subscription` devolve `isPremium: true`, `needsPayment: false`,

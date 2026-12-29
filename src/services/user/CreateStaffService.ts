@@ -1,6 +1,5 @@
 import bcrypt from 'bcrypt';
 import { prismaClient } from '../../config/prismaClient';
-import { generateToken } from '../../utils/generateToken';
 
 import { Role } from '../../../generated/prisma/enums';
 
@@ -69,16 +68,8 @@ class CreateStaffService {
             }
         });
 
-        const token = generateToken({
-            id: staff.id,
-            email: staff.email,
-            role: staff.role,
-        });
-
-        return {
-            user: staff,
-            token,
-        };
+        // Sem token: o colaborador entra com a própria senha
+        return { user: staff };
     }
 }
 

@@ -4,8 +4,8 @@ import { generateToken } from '../../utils/generateToken';
 
 class LoginService {
     async execute(email: string, password: string) {
-        const user = await prismaClient.user.findUnique({
-            where: { email },
+        const findUser = (value: string) => prismaClient.user.findUnique({
+            where: { email: value },
             select: {
                 id: true,
                 name: true,
@@ -15,6 +15,10 @@ class LoginService {
                 organizationId: true,
             },
         });
+
+        // Contas novas são gravadas em minúsculas; contas antigas continuam valendo como foram digitadas.
+        const normalized = email.trim().toLowerCase();
+        const user = (await findUser(email)) ?? (normalized !== email ? await findUser(normalized) : null);
 
         // Sempre verificar senha mesmo se usuário não existir (proteção contra timing attacks)
         // Isso previne que atacantes descubram quais emails existem no sistema

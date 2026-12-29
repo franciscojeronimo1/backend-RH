@@ -11,8 +11,7 @@ class GetUserByIdController {
     const getUserByIdService = new GetUserByIdService();
     const user = await getUserByIdService.execute(
       id as unknown as string,
-      req.user.id,
-      req.user.role
+      req.user.id
     );
     return res.json({ user });
   }

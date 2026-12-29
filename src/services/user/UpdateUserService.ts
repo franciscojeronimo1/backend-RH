@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import { prismaClient } from '../../config/prismaClient';
+import { findManagedUser } from './findManagedUser';
 
 interface UpdateUserData {
     name?: string;
@@ -9,21 +10,12 @@ interface UpdateUserData {
 }
 
 class UpdateUserService {
-    async execute(id: string, data: UpdateUserData, currentUserId: string, currentUserRole: string) {
-        // Verificar se o usuário existe
-        const existingUser = await prismaClient.user.findUnique({
-            where: { id },
-        });
+    async execute(id: string, data: UpdateUserData, currentUserId: string) {
+        // Só a própria conta ou STAFF criado por este ADMIN, na mesma empresa
+        const { actor, target: existingUser } = await findManagedUser(currentUserId, id);
+        const currentUserRole = actor.role;
 
-        if (!existingUser) {
-            throw new Error('Usuário não encontrado');
-        }
-
-        // STAFF só pode atualizar seus próprios dados e não pode mudar role
         if (currentUserRole === 'STAFF') {
-            if (id !== currentUserId) {
-                throw new Error('Você só pode atualizar seus próprios dados');
-            }
             // STAFF não pode mudar seu próprio role
             if (data.role) {
                 throw new Error('Você não tem permissão para alterar o role');
@@ -31,7 +23,6 @@ class UpdateUserService {
         }
 
         // ADMIN não pode mudar role de outros usuários (apenas via banco ou lógica específica)
-        // Mas pode atualizar qualquer campo de qualquer usuário
         if (currentUserRole === 'ADMIN' && data.role && id !== currentUserId) {
 
              throw new Error('Não é possível alterar role de outros usuários');
@@ -59,6 +50,11 @@ class UpdateUserService {
         if (data.password) {
             const saltRounds = 10;
             updateData.password = await bcrypt.hash(data.password, saltRounds);
+        }
+
+        // Links de recuperação pendentes deixam de valer quando e-mail ou senha mudam
+        if ((data.email && data.email !== existingUser.email) || data.password) {
+            await prismaClient.passwordResetToken.deleteMany({ where: { userId: id } });
         }
 
         // Atualizar usuário

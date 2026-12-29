@@ -16,7 +16,6 @@ class CreateStaffController {
         return res.status(201).json({ 
             message: 'Usuário STAFF criado com sucesso', 
             user: result.user,
-            token: result.token 
         });
     }
 }

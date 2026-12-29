@@ -211,6 +211,7 @@ model User{
 
   // Recuperação de senha (tokens de uso único, guardados com hash)
   passwordResetTokens PasswordResetToken[]
+  invite              UserInvite?
 
   // Relações de estoque
   stockEntries StockEntry[]
@@ -944,4 +945,48 @@ model PasswordResetToken {
   createdAt DateTime  @default(now())
 
   @@index([userId])
+}
+
+// ================= Painel do dono da plataforma =================
+// Conta separada de User: nenhuma rota de cliente consegue ler ou alterar.
+
+model PlatformAdmin {
+  id               String    @id @default(uuid())
+  name             String
+  email            String    @unique
+  passwordHash     String?
+  totpSecret       String?
+  totpLastStep     Int?
+  setupTokenHash   String?   @unique
+  setupExpiresAt   DateTime?
+  active           Boolean   @default(true)
+  sessionVersion   Int       @default(0)
+  failedAttempts   Int       @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+}
+
+model PlatformAuditLog {
+  id               String   @id @default(uuid())
+  adminId          String
+  adminEmail       String
+  action           String
+  organizationId   String?
+  organizationName String?
+  detail           String?
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model UserInvite {
+  id        String    @id @default(uuid())
+  userId    String    @unique
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  sentAt    DateTime?
+  createdAt DateTime  @default(now())
 }

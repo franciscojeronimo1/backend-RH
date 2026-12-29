@@ -1,4 +1,6 @@
 import { prismaClient } from '../../config/prismaClient';
+import { findManagedUser } from './findManagedUser';
+import { canDeleteUser } from './userAccess';
 
 class DeleteUserService {
     async execute(id: string, currentUserId: string) {
@@ -7,11 +9,8 @@ class DeleteUserService {
             throw new Error('Você não pode deletar sua própria conta');
         }
 
-        const user = await prismaClient.user.findUnique({
-            where: { id },
-        });
-
-        if (!user) {
+        const { actor, target } = await findManagedUser(currentUserId, id);
+        if (!canDeleteUser(actor, target)) {
             throw new Error('Usuário não encontrado');
         }
 
@@ -24,4 +23,3 @@ class DeleteUserService {
 }
 
 export { DeleteUserService };
-

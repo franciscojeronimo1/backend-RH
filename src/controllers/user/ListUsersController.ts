@@ -8,7 +8,7 @@ class ListUsersController {
         }
 
         const listUsersService = new ListUsersService();
-        const users = await listUsersService.execute(req.user.role, req.user.id);
+        const users = await listUsersService.execute(req.user.id);
         return res.json({ users });
     }
 }

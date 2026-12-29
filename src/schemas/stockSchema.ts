@@ -92,22 +92,11 @@ export const updateStockExitSchema = z.object({
     }),
 });
 
-export const createOrganizationSchema = z.object({
-    body: z.object({
-        name: z.string().min(1, { message: "O nome da organização é obrigatório" }),
-        cnpj: z.string().optional(),
-        email: z.string().email({ message: "Email inválido" }).optional(),
-        phone: z.string().optional(),
-        address: z.string().optional(),
-    }),
-});
-
 export type CreateStockEntrySchema = z.infer<typeof createStockEntrySchema>;
 export type CreateStockEntriesBatchSchema = z.infer<typeof createStockEntriesBatchSchema>;
 export type CreateStockExitSchema = z.infer<typeof createStockExitSchema>;
 export type CreateStockExitsBatchSchema = z.infer<typeof createStockExitsBatchSchema>;
 export type UpdateStockEntrySchema = z.infer<typeof updateStockEntrySchema>;
 export type UpdateStockExitSchema = z.infer<typeof updateStockExitSchema>;
-export type CreateOrganizationSchema = z.infer<typeof createOrganizationSchema>;
 
 
