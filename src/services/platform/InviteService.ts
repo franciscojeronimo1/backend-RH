@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt';
+import { passwordChangeData } from '../auth/passwordChange';
 import { prismaClient } from '../../config/prismaClient';
 import { auditData } from './audit';
 import { INVITE_TTL_HOURS } from './inviteEmail';
@@ -38,7 +38,7 @@ export class InviteService {
     async accept(token: string, password: string) {
         const invite = await this.find(token);
         const { user } = invite;
-        const hashed = await bcrypt.hash(password, 10);
+        const passwordData = await passwordChangeData(password);
 
         await prismaClient.$transaction(async (tx) => {
             // Apagar primeiro garante uso único, mesmo com dois envios ao mesmo tempo.
@@ -46,7 +46,7 @@ export class InviteService {
                 where: { id: invite.id, tokenHash: invite.tokenHash, expiresAt: { gt: new Date() } },
             });
             if (count !== 1) throw invalidInvite();
-            await tx.user.update({ where: { id: user.id }, data: { password: hashed } });
+            await tx.user.update({ where: { id: user.id }, data: passwordData });
             await tx.passwordResetToken.deleteMany({ where: { userId: user.id } });
             await tx.platformAuditLog.create({
                 data: auditData({ id: 'client', email: user.email }, 'INVITE_ACCEPTED', {

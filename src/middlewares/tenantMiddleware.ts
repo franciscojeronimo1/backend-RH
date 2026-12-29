@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { prismaClient } from '../config/prismaClient';
+import { isSessionCurrent } from '../utils/generateToken';
 
 /**
  * Middleware para garantir que o usuário tenha uma organização
@@ -22,6 +23,7 @@ export const tenantMiddleware = async (
                 id: true,
                 email: true,
                 role: true,
+                sessionVersion: true,
                 organizationId: true,
                 organization: { select: { businessType: true, billingExempt: true } },
             },
@@ -29,6 +31,14 @@ export const tenantMiddleware = async (
 
         if (!user) {
             return res.status(404).json({ error: 'Usuário não encontrado' });
+        }
+
+        // A senha mudou depois que este token foi emitido
+        if (!isSessionCurrent(req.user.ver, user.sessionVersion)) {
+            return res.status(401).json({
+                error: 'Sessão encerrada. Faça login novamente.',
+                code: 'SESSION_REVOKED',
+            });
         }
 
         if (!user.organizationId) {

@@ -56,7 +56,7 @@ import { authMiddleware } from './middlewares/authMiddleware';
 import { tenantMiddleware } from './middlewares/tenantMiddleware';
 import { roleMiddleware } from './middlewares/roleMiddleware';
 import { premiumMiddleware } from './middlewares/premiumMiddleware';
-import { loginLimiter, passwordResetLimiter, inviteLimiter } from './middlewares/rateLimiter';
+import { loginLimiter, passwordResetLimiter, inviteLimiter, currentPasswordLimiter } from './middlewares/rateLimiter';
 import { PasswordResetController } from './controllers/auth/PasswordResetController';
 import { forgotPasswordSchema, resetPasswordSchema } from './schemas/passwordResetSchema';
 import { createStaffSchema, updateUserSchema } from './schemas/userSchema';
@@ -128,7 +128,7 @@ router.use("/platform", platformRouter);
 // Usuários - conta
 router.get("/users", authMiddleware, tenantMiddleware, asyncHandler(new ListUsersController().handle));
 router.get("/users/:id", authMiddleware, tenantMiddleware, asyncHandler(new GetUserByIdController().handle));
-router.put("/users/:id", authMiddleware, tenantMiddleware, validateSchema(updateUserSchema), asyncHandler(new UpdateUserController().handle));
+router.put("/users/:id", authMiddleware, tenantMiddleware, validateSchema(updateUserSchema), currentPasswordLimiter, asyncHandler(new UpdateUserController().handle));
 
 // Organização - conta
 router.get("/organizations", authMiddleware, tenantMiddleware, asyncHandler(new GetOrganizationController().handle));

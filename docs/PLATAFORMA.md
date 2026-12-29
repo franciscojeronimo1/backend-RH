@@ -39,4 +39,8 @@ Para desativar sem apagar: `UPDATE "PlatformAdmin" SET active = false WHERE emai
 ## Isolamento entre empresas
 - Cada usuário acessa a própria conta. O ADMIN acessa apenas os STAFF que criou na mesma empresa.
 - O papel (`role`) é lido do banco a cada requisição pelo `tenantMiddleware`.
+- Trocar a senha (edição, recuperação ou convite) passa por `passwordChangeData`, que aumenta
+  `User.sessionVersion` e encerra as sessões abertas.
+- Para trocar a própria senha em `PUT /users/:id`, envie `currentPassword`. A resposta traz um `token` novo
+  para o aparelho atual. Trocar o próprio e-mail também exige `currentPassword`. O ADMIN não precisa da senha atual ao redefinir a de um colaborador.
 - Só ADMIN altera os dados da empresa (`PUT /organizations`).

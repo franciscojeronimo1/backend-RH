@@ -13,6 +13,7 @@ class LoginService {
                 password: true,
                 role: true,
                 organizationId: true,
+                sessionVersion: true,
             },
         });
 
@@ -49,6 +50,7 @@ class LoginService {
             id: user.id,
             email: user.email,
             role: user.role,
+            ver: user.sessionVersion,
         });
 
         return {

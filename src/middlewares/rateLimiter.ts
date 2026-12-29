@@ -53,6 +53,18 @@ export const inviteLimiter = rateLimit({
     legacyHeaders: false,
 });
 
+// Impede que alguém com um token roubado fique tentando adivinhar a senha atual
+export const currentPasswordLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    message: { error: 'Muitas tentativas', message: 'Muitas tentativas com a senha atual. Tente novamente em 15 minutos.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+    skipSuccessfulRequests: true,
+    skip: (req: Request) => !req.body?.currentPassword,
+    keyGenerator: (req: Request) => req.user?.id ?? ipKeyGenerator(req.ip ?? 'unknown'),
+});
+
 // Rate limiter para checkout (proteção contra abuso)
 export const checkoutLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hora

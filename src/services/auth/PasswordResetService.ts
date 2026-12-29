@@ -1,4 +1,4 @@
-import bcrypt from 'bcrypt';
+import { passwordChangeData } from './passwordChange';
 import { createHash, randomBytes } from 'crypto';
 import { prismaClient } from '../../config/prismaClient';
 
@@ -76,12 +76,12 @@ export class PasswordResetService {
             throw new Error('Link inválido ou expirado. Solicite um novo link de recuperação.');
         }
 
-        const hashedPassword = await bcrypt.hash(newPassword, 10);
+        const passwordData = await passwordChangeData(newPassword);
 
         await prismaClient.$transaction([
             prismaClient.user.update({
                 where: { id: record.userId },
-                data: { password: hashedPassword },
+                data: passwordData,
             }),
             prismaClient.passwordResetToken.deleteMany({
                 where: { userId: record.userId },

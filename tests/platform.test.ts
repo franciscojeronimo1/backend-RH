@@ -2,7 +2,10 @@ import './helpers/noDbEnv';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import jwt from 'jsonwebtoken';
+import bcrypt from 'bcrypt';
+import { passwordChangeData } from '../src/services/auth/passwordChange';
 import { canDeleteUser, canManageUser } from '../src/services/user/userAccess';
+import { isSessionCurrent } from '../src/utils/generateToken';
 import {
     base32Encode,
     openTotpSecret,
@@ -37,6 +40,19 @@ test('usuários: regras dentro da mesma empresa', () => {
     assert.equal(canManageUser(staff, admin), false);
     assert.equal(canManageUser(admin, { ...staff, createdById: 'x' }), false);
     assert.equal(canManageUser({ ...admin, role: 'STAFF' }, staff), false);
+});
+
+test('sessão de cliente cai quando a versão muda', () => {
+    assert.equal(isSessionCurrent(undefined, 0), true);
+    assert.equal(isSessionCurrent(undefined, 1), false);
+    assert.equal(isSessionCurrent(1, 1), true);
+    assert.equal(isSessionCurrent(1, 2), false);
+});
+
+test('troca de senha sempre aumenta a versão da sessão', async () => {
+    const data = await passwordChangeData('nova-senha');
+    assert.deepEqual(data.sessionVersion, { increment: 1 });
+    assert.ok(await bcrypt.compare('nova-senha', data.password));
 });
 
 // Vetor oficial da RFC 6238 (SHA-1), últimos 6 dígitos.
