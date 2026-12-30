@@ -67,6 +67,7 @@ import { createCategorySchema, updateCategorySchema } from './schemas/categorySc
 import { createClientSchema, updateClientSchema } from './schemas/clientSchema';
 import { createBookletSchema, updateBookletParcelSchema } from './schemas/bookletSchema';
 import { createStockEntrySchema, createStockEntriesBatchSchema, createStockExitSchema, createStockExitsBatchSchema, updateStockEntrySchema, updateStockExitSchema } from './schemas/stockSchema';
+import { billingSettingsSchema, billingMarkSchema, billingUndoSchema, billingExcludeSchema } from './schemas/billingSchema';
 import { updateOrganizationSchema } from './schemas/organizationSchema';
 import {
     updateGymSettingsSchema,
@@ -217,6 +218,14 @@ router.post("/gym/payments/:paymentId/pay", ...gymAuth, validateSchema(payPaymen
 router.get("/gym/mercadopago", ...gymAdmin, gymController.mercadoPagoStatus);
 router.post("/gym/mercadopago/authorize", ...gymAdmin, gymController.mercadoPagoAuthorize);
 router.post("/gym/mercadopago/disconnect", ...gymAdmin, gymController.mercadoPagoDisconnect);
+// Fila de cobrança pelo WhatsApp
+router.get("/gym/billing/queue", ...gymAdmin, gymController.billingQueue);
+router.get("/gym/billing/settings", ...gymAdmin, gymController.billingSettings);
+router.put("/gym/billing/settings", ...gymAdmin, validateSchema(billingSettingsSchema), gymController.updateBillingSettings);
+router.post("/gym/billing/mark", ...gymAdmin, validateSchema(billingMarkSchema), gymController.markBilling);
+router.post("/gym/billing/undo", ...gymAdmin, validateSchema(billingUndoSchema), gymController.undoBilling);
+router.put("/gym/billing/members/:id", ...gymAdmin, validateSchema(billingExcludeSchema), gymController.excludeBilling);
+
 router.post("/gym/payments/:paymentId/pix", ...gymAdmin, gymController.chargePix);
 router.get("/gym/payments/:paymentId/pix", ...gymAdmin, gymController.pixStatus);
 router.post("/gym/payments/:paymentId/cancel", ...gymAdmin, gymController.cancelPayment);

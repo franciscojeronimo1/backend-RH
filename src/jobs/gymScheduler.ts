@@ -33,10 +33,10 @@ async function run(reason: string, minIntervalMs?: number) {
 
 async function runTelegramDigests() {
     try {
-        // Horário fixo 23h Brasília: ignoreHour para não depender do campo antigo telegramDigestHour.
+        // Horário fixo 6h Brasília: ignoreHour para não depender do campo antigo telegramDigestHour.
         const r = await new GymTelegramService().dispatchDueDigests({ ignoreHour: true });
         if (r.sent > 0 || r.skipped > 0) {
-            console.log(`[telegram] Digest 23h: ${r.sent} enviado(s), ${r.skipped} pulado(s)`);
+            console.log(`[telegram] Digest 6h: ${r.sent} enviado(s), ${r.skipped} pulado(s)`);
         }
     } catch (error) {
         console.error('[telegram] Erro no digest agendado:', error);
@@ -47,7 +47,7 @@ async function runTelegramDigests() {
  * Agenda a rotina automática de alunos:
  *  - todo dia às 06:00 e às 18:00 (horário de Brasília);
  *  - uma vez logo após o servidor subir;
- *  - digest Telegram todo dia às 23:05 (Brasília).
+ *  - digest Telegram todo dia às 06:05 (Brasília).
  * Desative com GYM_SCHEDULER_DISABLED=true (ex.: quando usar o endpoint /gym/cron com cron externo).
  */
 export function startGymScheduler() {
@@ -61,8 +61,8 @@ export function startGymScheduler() {
         return;
     }
     cron.schedule('0 6,18 * * *', () => void run('agendada'), { timezone: APP_TIMEZONE });
-    cron.schedule('5 23 * * *', () => void runTelegramDigests(), { timezone: APP_TIMEZONE });
+    cron.schedule('5 6 * * *', () => void runTelegramDigests(), { timezone: APP_TIMEZONE });
     const t = setTimeout(() => void run('inicialização', STARTUP_MIN_INTERVAL_MS), STARTUP_DELAY_MS);
     t.unref();
-    console.log('[academia] Agendador de alunos ativo (06:00 e 18:00 + digest Telegram 23:05, America/Sao_Paulo)');
+    console.log('[academia] Agendador de alunos ativo (06:00 e 18:00 + digest Telegram 06:05, America/Sao_Paulo)');
 }

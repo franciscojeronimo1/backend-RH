@@ -70,6 +70,7 @@ model Organization{
   credentialEnrollRequests CredentialEnrollRequest[]
   notifications            Notification[]
   todayActionDismissals      TodayActionDismissal[]
+  billingReminders           BillingReminder[]
   gymExpenses                GymExpense[]
   gymRecurringExpenses       GymRecurringExpense[]
   gymWorkoutPlans            GymWorkoutPlan[]
@@ -520,6 +521,17 @@ model GymSettings {
   /// YYYY-MM-DD do último resumo enviado (evita duplicar no mesmo dia).
   telegramLastDigestOn        String?
 
+  /// Fila de cobrança pelo WhatsApp (desligada por padrão)
+  billingQueueEnabled Boolean @default(false)
+  billingIncludePix   Boolean @default(true)
+  billingIncludePlans Boolean @default(true)
+  /// Dias em relação ao vencimento: -3 = antes, 0 = no dia, 3 = depois
+  billingStages       Int[]   @default([-3, 0, 3])
+  /// Textos personalizados dos lembretes; null usa o texto padrão
+  billingTemplateUpcoming String?
+  billingTemplateOverdue  String?
+  billingTemplatePlan     String?
+
   lastEvaluatedAt DateTime?
 
   createdAt DateTime @default(now())
@@ -562,6 +574,8 @@ model Member {
   credentialEnrollRequests CredentialEnrollRequest[]
   notifications            Notification[]
   workoutPlans             GymWorkoutPlan[]
+  billingReminders         BillingReminder[]
+  billingOptOut            Boolean @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -996,4 +1010,20 @@ model UserInvite {
   expiresAt DateTime
   sentAt    DateTime?
   createdAt DateTime  @default(now())
+}
+
+/// Etapa de cobrança já tratada (enviada ou pulada) para uma mensalidade ou plano.
+model BillingReminder {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  memberId       String
+  member         Member       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  targetKey      String
+  stage          Int
+  outcome        String
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, targetKey, stage])
+  @@index([memberId])
 }

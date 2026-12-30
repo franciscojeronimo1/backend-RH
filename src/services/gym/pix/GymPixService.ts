@@ -275,7 +275,7 @@ export class GymPixService {
      * Confere no MP os Pix ainda pendentes e dá baixa nos que foram pagos sem o webhook chegar.
      * Sem filtro, roda para todas as academias (rotina diária). Nunca lança erro.
      */
-    async reconcilePending(scope?: { organizationId: string; memberId: string }) {
+    async reconcilePending(scope?: { organizationId: string; memberId?: string }) {
         const summary = { checked: 0, settled: 0, failed: 0 };
         const timeoutMs = scope ? 3000 : 5000;
         const deadline = Date.now() + (scope ? 3000 : 20000);
@@ -293,7 +293,7 @@ export class GymPixService {
                 select: { organizationId: true, externalPaymentId: true },
                 // Os que vencem primeiro saem antes da janela de conferência.
                 orderBy: { pixExpiresAt: 'asc' },
-                take: scope ? 5 : 300,
+                take: !scope ? 300 : scope.memberId ? 5 : 20,
             });
 
             const credsByOrg = new Map<string, Promise<MpCredentials | null>>();

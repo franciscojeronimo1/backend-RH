@@ -299,8 +299,10 @@ class GymTelegramService {
         orgName: string,
         opts: { includeExpense: boolean; dayOfMonth: number; today: string }
     ) {
-        const todayStart = getStartOfDay(new Date());
-        const todayEnd = getEndOfDay(new Date());
+        // O resumo sai de manhã: o movimento é o do dia anterior, completo.
+        const reportDay = addToYmd(opts.today, 0, -1);
+        const dayStart = getStartOfDay(reportDay);
+        const dayEnd = getEndOfDay(reportDay);
         const todayDb = ymdToDbDate(opts.today);
         const planLimitDb = ymdToDbDate(addToYmd(opts.today, 0, 5));
 
@@ -309,7 +311,7 @@ class GymTelegramService {
                 where: {
                     organizationId,
                     status: 'PAID',
-                    paidAt: { gte: todayStart, lte: todayEnd },
+                    paidAt: { gte: dayStart, lte: dayEnd },
                 },
                 _sum: { amount: true },
                 _count: true,
@@ -319,7 +321,7 @@ class GymTelegramService {
                     organizationId,
                     result: 'GRANTED',
                     direction: 'IN',
-                    occurredAt: { gte: todayStart, lte: todayEnd },
+                    occurredAt: { gte: dayStart, lte: dayEnd },
                 },
             }),
             prismaClient.accessEvent.count({
@@ -327,7 +329,7 @@ class GymTelegramService {
                     organizationId,
                     result: 'DENIED',
                     method: { not: 'MANUAL' },
-                    occurredAt: { gte: todayStart, lte: todayEnd },
+                    occurredAt: { gte: dayStart, lte: dayEnd },
                 },
             }),
             prismaClient.member.count({ where: { organizationId, memberStatus: 'AT_RISK' } }),
@@ -358,12 +360,14 @@ class GymTelegramService {
         const paidSum = Number(paidAgg._sum.amount?.toString() ?? 0);
 
         const lines = [
-            `Resumo do dia — ${orgName}`,
-            brDate(opts.today),
+            `Resumo de ontem — ${orgName}`,
+            brDate(reportDay),
             '',
-            `Pagamentos hoje: ${paidCount} (${brl(paidSum)})`,
+            `Pagamentos: ${paidCount} (${brl(paidSum)})`,
             `Check-ins: ${checkIns}`,
             `Acessos negados: ${denied}`,
+            '',
+            'Situação hoje:',
             `Alunos em risco: ${atRisk}`,
             `Planos vencendo: ${planExpiring}`,
             `Mensalidades em atraso: ${overdueCount}`,

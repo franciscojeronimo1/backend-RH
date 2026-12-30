@@ -18,6 +18,7 @@ import { GymNotificationService } from '../../services/gym/GymNotificationServic
 import { GymEvaluationService } from '../../services/gym/GymEvaluationService';
 import { GymMembershipService } from '../../services/gym/GymMembershipService';
 import { GymPlansService } from '../../services/gym/GymPlansService';
+import { GymBillingService } from '../../services/gym/billing/GymBillingService';
 import { GymPixService } from '../../services/gym/pix/GymPixService';
 import { MercadoPagoAccountService } from '../../services/gym/pix/MercadoPagoAccountService';
 import { GymMemberImportService } from '../../services/gym/import/GymMemberImportService';
@@ -204,6 +205,17 @@ export const gymController = {
         res.json(await new GymMembershipService().pay(orgId, String(req.params.paymentId), req.body, req.user?.id))
     ),
 
+    billingQueue: gym(async (_req, res, orgId) => res.json(await new GymBillingService().queue(orgId))),
+    billingSettings: gym(async (_req, res, orgId) => res.json(await new GymBillingService().getSettings(orgId))),
+    updateBillingSettings: gym(async (req, res, orgId) =>
+        res.json(await new GymBillingService().updateSettings(orgId, req.body))
+    ),
+    markBilling: gym(async (req, res, orgId) => res.json(await new GymBillingService().mark(orgId, req.body))),
+    undoBilling: gym(async (req, res, orgId) => res.json(await new GymBillingService().undo(orgId, req.body))),
+    excludeBilling: gym(async (req, res, orgId) =>
+        res.json(await new GymBillingService().setExcluded(orgId, String(req.params.id), req.body.excluded))
+    ),
+
     chargePix: gym(async (req, res, orgId) => res.json(await new GymPixService().charge(orgId, String(req.params.paymentId)))),
 
     pixStatus: gym(async (req, res, orgId) => res.json(await new GymPixService().status(orgId, String(req.params.paymentId)))),
@@ -340,8 +352,8 @@ export const gymController = {
  */
 /**
  * Rotina diária das academias. Chamado pelo Vercel Cron (vercel.json → GET /gym/cron,
- * 02:00 UTC = 23:00 America/Sao_Paulo). O plano Hobby só permite 1 cron/dia, então o resumo do Telegram
- * sai junto nessa hora (fim do dia em Brasília). Idempotente: rodar de novo no mesmo dia não duplica avisos.
+ * 09:00 UTC = 06:00 America/Sao_Paulo). O plano Hobby só permite 1 cron/dia, então o resumo do Telegram
+ * sai junto nessa hora, com o movimento do dia anterior. Idempotente: rodar de novo no mesmo dia não duplica avisos.
  */
 export async function gymCronHandler(req: Request, res: Response) {
     const secret = process.env.CRON_SECRET?.trim();
@@ -394,7 +406,7 @@ export async function gymCronHandler(req: Request, res: Response) {
     });
 }
 
-/** Cron do resumo Telegram (legado/externo). Preferir o envio junto com /gym/cron às 23h Brasília. Authorization: Bearer CRON_SECRET. */
+/** Cron do resumo Telegram (legado/externo). Preferir o envio junto com /gym/cron às 6h Brasília. Authorization: Bearer CRON_SECRET. */
 export async function gymTelegramDigestCronHandler(req: Request, res: Response) {
     const secret = process.env.CRON_SECRET?.trim();
     if (!secret) {

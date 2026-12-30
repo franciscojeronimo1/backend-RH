@@ -60,7 +60,7 @@ UPDATE "Organization" SET "businessType" = 'GYM', "billingExempt" = true WHERE i
 ## Regras automáticas
 - 7 dias sem presença: "em risco" + aviso. 30 dias: desativa + aviso. Presença reativa (exceto desativado manual).
 - Plano vencendo / vencido: avisos; opcionalmente desativa após a carência.
-- Produção (Vercel): o **Vercel Cron** chama `GET /gym/cron` todo dia às 02:00 UTC (23:00 de Brasília; no plano Hobby
+- Produção (Vercel): o **Vercel Cron** chama `GET /gym/cron` todo dia às 09:00 UTC (06:00 de Brasília; no plano Hobby
   pode cair em qualquer minuto dessa hora), configurado em `vercel.json`. A Vercel envia `Authorization: Bearer <CRON_SECRET>`
   sozinha quando a env `CRON_SECRET` existe. Sem a env o endpoint responde 503; header errado, 401.
 - Local/servidor sempre ligado: node-cron às 06:00 e 18:00 (Brasília) e uma vez ao subir. Desligado na Vercel
@@ -103,6 +103,14 @@ Pix copia-e-cola (botão Copiar) e **Enviar no WhatsApp** com a mensagem pronta.
   CPF do aluno vai junto quando existir.
 - Sem conta Mercado Pago conectada (e sem o token global de teste) a feature fica desligada: `pixEnabled: false`,
   botão desabilitado e endpoints respondem 503 pedindo para conectar.
+
+### Fila de cobrança pelo WhatsApp
+- Opcional e desligada por padrão (`/academia/cobrancas`, só admin). O envio continua manual por link `wa.me`.
+- `billingStages` guarda os dias em relação ao vencimento. Cada item mostra só a etapa mais recente ainda não tratada
+  e sai da fila 7 dias depois da última etapa. `BillingReminder` registra envio ou pulo.
+- O admin pode personalizar três textos (a vencer, atrasada, renovação) com campos como `{nome}` e `{valor}`.
+  Texto vazio ou igual ao padrão fica `null` no banco. O bloco do Pix é sempre anexado ao final.
+- Planos vencendo entram só como lembrete, porque ainda não existe mensalidade para gerar Pix.
 
 ### Conta Mercado Pago por academia (OAuth — "Conectar Mercado Pago")
 Cada academia conecta a **própria** conta em *Regras automáticas › Recebimento por Pix*. O Pix de cada academia cai na
@@ -195,7 +203,7 @@ Migração: `20261128160000_gym_access_control`.
 - No boot, se `TELEGRAM_WEBHOOK_URL` estiver setada, o servidor chama `setWebhook`.
 - Painel: Configurações → **Alertas no Telegram** (vincular com deep link `/start CODIGO`, preferências).
 - Alertas: resumo diário, Pix recebido, acesso negado, plano vencendo, aluno em risco, despesas do dia (recorrentes).
-- Digest Telegram: horário fixo ~23:00 Brasília (fim do dia). Na Vercel (Hobby) vai junto no `/gym/cron` diário (`0 2 * * *` UTC). Em servidor sempre ligado, node-cron às 23:05. Sem escolha de horário no painel.
+- Digest Telegram: horário fixo ~06:00 Brasília, com o movimento do dia anterior e a situação atual. Na Vercel (Hobby) vai junto no `/gym/cron` diário (`0 9 * * *` UTC). Em servidor sempre ligado, node-cron às 06:05. Sem escolha de horário no painel.
 
 ## Treinos da semana
 - Ficha do aluno → aba **Treinos da semana**. Admin e funcionário da academia (`gymAuth`).
