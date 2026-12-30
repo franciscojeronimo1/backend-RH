@@ -423,7 +423,7 @@ export async function gymTelegramDigestCronHandler(req: Request, res: Response) 
 
 /** Webhook público do bot Telegram (vincula /start CODIGO). */
 export async function telegramWebhookHandler(req: Request, res: Response) {
-    const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+    const secret = process.env.ELEGRAM_WEBHOOK_SECRET?.trim();
     if (secret) {
         const header = String(req.headers['x-telegram-bot-api-secret-token'] ?? '');
         if (header !== secret) {

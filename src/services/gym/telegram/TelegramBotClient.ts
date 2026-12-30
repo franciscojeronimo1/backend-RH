@@ -15,7 +15,7 @@ export function isTelegramConfigured(): boolean {
 }
 
 export function telegramBotUsername(): string | null {
-    const u = process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '');
+    const u = process.env.ELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '');
     return u || null;
 }
 
@@ -49,7 +49,7 @@ export async function sendTelegramMessage(chatId: string, text: string): Promise
 
 /** Registra o webhook público (chamar no boot se TELEGRAM_WEBHOOK_URL estiver setada). */
 export async function ensureTelegramWebhook(): Promise<void> {
-    const url = process.env.TELEGRAM_WEBHOOK_URL?.trim();
+    const url = process.env.ELEGRAM_WEBHOOK_URL?.trim();
     if (!url || !botToken()) return;
     const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
     await api('setWebhook', {
