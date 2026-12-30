@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { GymEvaluationService } from '../services/gym/GymEvaluationService';
+import { GymPixService } from '../services/gym/pix/GymPixService';
 import { GymTelegramService } from '../services/gym/telegram/GymTelegramService';
 import { APP_TIMEZONE } from '../utils/dateUtils';
 
@@ -14,6 +15,7 @@ async function run(reason: string, minIntervalMs?: number) {
     running = true;
     const startedAt = Date.now();
     try {
+        await new GymPixService().reconcilePending();
         const results = await new GymEvaluationService().evaluateAll({ minIntervalMs });
         const done = results.filter((r) => !r.skipped);
         const deactivated = done.reduce((s, r) => s + r.deactivated, 0);

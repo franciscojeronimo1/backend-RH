@@ -89,6 +89,9 @@ Pix copia-e-cola (botão Copiar) e **Enviar no WhatsApp** com a mensagem pronta.
   aprovar na hora e a order paga deixa de trazer QR; mesmo assim a mensalidade é baixada.
 - `GET /gym/payments/:paymentId/pix` (admin): situação. Se ainda pendente, consulta o MP e dá baixa se já foi pago
   (o modal chama a cada 5 s; cobre webhook atrasado/perdido).
+- Conferência de segurança (`reconcilePending`): consulta Pix pendentes até 2 dias após vencerem. Roda no início de
+  `/gym/cron` (até 300, em grupos de 5, por cerca de 20 s) e ao listar as mensalidades do aluno (até 5, limite de 3 s,
+  no máximo 1x por minuto por aluno). Falhas do MP não impedem a ficha nem a rotina.
 - `POST /gym/pix/webhook` (público, um só para todas as academias): valida `x-signature` (HMAC-SHA256 de `id:<data.id>;request-id:<x-request-id>;ts:<ts>;`
   com a chave secreta), **consulta o pagamento na API** (nunca confia no corpo) e dá baixa. Idempotente: baixa condicional
   (`status = PENDING`) e aviso com `dedupeKey` por pagamento do MP. Respostas: 401 assinatura inválida, 503 sem configuração,

@@ -354,6 +354,8 @@ export async function gymCronHandler(req: Request, res: Response) {
         return res.status(401).json({ error: 'Não autorizado' });
     }
     const startedAt = Date.now();
+    // Antes da avaliação e do resumo, para que os Pix recuperados já entrem neles.
+    const pixReconcile = await new GymPixService().reconcilePending();
     const results = await new GymEvaluationService().evaluateAll();
     // Renova tokens do Mercado Pago que vencem em breve (não trava a rotina se falhar)
     const mercadoPago = await new MercadoPagoAccountService().refreshExpiring().catch((e) => {
@@ -377,6 +379,7 @@ export async function gymCronHandler(req: Request, res: Response) {
     console.log(
         `[academia] Cron: ${results.length} academia(s), ${totals.evaluated} aluno(s) avaliados, ` +
             `${totals.becameAtRisk} em risco, ${totals.deactivated} desativado(s), ${totals.notificationsCreated} aviso(s), ` +
+            `pix conferidos ${pixReconcile.checked} (${pixReconcile.settled} baixados, ${pixReconcile.failed} falhas), ` +
             `telegram digest ${telegramDigest.sent} em ${durationMs}ms`
     );
     return res.json({
@@ -385,6 +388,7 @@ export async function gymCronHandler(req: Request, res: Response) {
         durationMs,
         totals,
         mercadoPago,
+        pixReconcile,
         telegramDigest,
         results,
     });

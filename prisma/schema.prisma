@@ -658,6 +658,7 @@ model Payment {
   @@index([organizationId, status, dueDate])
   @@index([memberId, dueDate])
   @@index([externalPaymentId])
+  @@index([pixStatus, pixExpiresAt])
 }
 
 /// Despesa operacional da academia (aluguel, folha, etc.) para comparar com a receita do mês.

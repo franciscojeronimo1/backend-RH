@@ -3,6 +3,7 @@ import { GymError } from './GymError';
 import { GymPlansService } from './GymPlansService';
 import { memberDetailSelect, withComputed, type PaymentMethodValue } from './GymMembersService';
 import { GymPixService } from './pix/GymPixService';
+import { isReconcilable } from './pix/pixReconcile';
 import { dbDateToYmd, planEndYmd, todayYmd, addToYmd, ymdToDbDate } from './gymDates';
 
 export interface MembershipInput {
@@ -164,13 +165,23 @@ class GymMembershipService {
     }
 
     async listPayments(organizationId: string, memberId: string) {
-        const payments = await prismaClient.payment.findMany({
-            where: { organizationId, memberId },
-            orderBy: [{ dueDate: 'desc' }, { createdAt: 'desc' }],
-            take: 50,
-            include: { receivedBy: { select: { id: true, name: true } } },
-        });
-        return { payments: payments.map(paymentToJson), pixEnabled: await new GymPixService().isEnabledFor(organizationId) };
+        const load = () =>
+            prismaClient.payment.findMany({
+                where: { organizationId, memberId },
+                orderBy: [{ dueDate: 'desc' }, { createdAt: 'desc' }],
+                take: 50,
+                include: { receivedBy: { select: { id: true, name: true } } },
+            });
+        let payments = await load();
+        const pix = new GymPixService();
+        const pixEnabled = await pix.isEnabledFor(organizationId);
+
+        // Ao abrir a ficha, confere se algum Pix pendente já foi pago.
+        if (pixEnabled && payments.some((p) => isReconcilable(p))) {
+            const { settled } = await pix.reconcilePending({ organizationId, memberId });
+            if (settled > 0) payments = await load();
+        }
+        return { payments: payments.map(paymentToJson), pixEnabled };
     }
 
     async pay(organizationId: string, paymentId: string, data: { method: PaymentMethodValue; amount?: number }, userId?: string) {

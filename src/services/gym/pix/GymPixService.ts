@@ -17,6 +17,9 @@ import {
     type MpPayment,
 } from './mercadoPago';
 import { MercadoPagoAccountService, type MpCredentials } from './MercadoPagoAccountService';
+import { CheckThrottle, RECONCILE_GRACE_MS, runInBatches } from './pixReconcile';
+
+const memberCheckThrottle = new CheckThrottle(60_000);
 
 /** De onde vem o token do MP: conta da academia (OAuth) ou global (teste). Injetável nos testes. */
 export interface MpCredentialProvider {
@@ -86,10 +89,13 @@ export class GymPixService {
         return !!(await this.credentials.credentialsFor(organizationId));
     }
 
-    private clientWith(creds: MpCredentials) {
+    private clientWith(creds: MpCredentials, timeoutMs?: number) {
+        const timed: FetchLike | undefined = timeoutMs
+            ? (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+            : undefined;
         return new MercadoPagoClient(
             { accessToken: creds.accessToken, apiBase: this.config.apiBase, notificationUrl: this.config.notificationUrl },
-            this.fetchImpl
+            this.fetchImpl ?? timed
         );
     }
 
@@ -263,6 +269,57 @@ export class GymPixService {
             }
         }
         return { enabled: !!creds, ...pixToJson(p) };
+    }
+
+    /**
+     * Confere no MP os Pix ainda pendentes e dá baixa nos que foram pagos sem o webhook chegar.
+     * Sem filtro, roda para todas as academias (rotina diária). Nunca lança erro.
+     */
+    async reconcilePending(scope?: { organizationId: string; memberId: string }) {
+        const summary = { checked: 0, settled: 0, failed: 0 };
+        const timeoutMs = scope ? 3000 : 5000;
+        const deadline = Date.now() + (scope ? 3000 : 20000);
+        try {
+            if (scope && !memberCheckThrottle.allow(`${scope.organizationId}:${scope.memberId}`)) return summary;
+
+            const pending = await prismaClient.payment.findMany({
+                where: {
+                    ...scope,
+                    status: 'PENDING',
+                    pixStatus: 'pending',
+                    externalPaymentId: { not: null },
+                    pixExpiresAt: { gte: new Date(Date.now() - RECONCILE_GRACE_MS) },
+                },
+                select: { organizationId: true, externalPaymentId: true },
+                // Os que vencem primeiro saem antes da janela de conferência.
+                orderBy: { pixExpiresAt: 'asc' },
+                take: scope ? 5 : 300,
+            });
+
+            const credsByOrg = new Map<string, Promise<MpCredentials | null>>();
+            await runInBatches(pending, { size: 5, deadline }, async (p) => {
+                try {
+                    let credsPromise = credsByOrg.get(p.organizationId);
+                    if (!credsPromise) {
+                        credsPromise = this.credentials.credentialsFor(p.organizationId);
+                        credsByOrg.set(p.organizationId, credsPromise);
+                    }
+                    const creds = await credsPromise;
+                    if (!creds || !p.externalPaymentId) return;
+                    const mp = await this.clientWith(creds, timeoutMs).getPayment(p.externalPaymentId);
+                    const result = await this.applyMpPayment(mp, creds);
+                    summary.checked++;
+                    if (result === 'settled') summary.settled++;
+                } catch (error) {
+                    summary.failed++;
+                    console.error('[pix] Falha ao conferir Pix pendente:', error instanceof Error ? error.message : error);
+                }
+            });
+        } catch (error) {
+            summary.failed++;
+            console.error('[pix] Falha na conferência de Pix pendentes:', error instanceof Error ? error.message : error);
+        }
+        return summary;
     }
 
     /**
