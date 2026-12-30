@@ -7,6 +7,7 @@ import { isReconcilable } from '../pix/pixReconcile';
 import {
     BILLING_TAIL_DAYS,
     DEFAULT_TEMPLATES,
+    TEMPLATE_VARS,
     billingMessage,
     currentStage,
     daysBetween,
@@ -50,6 +51,7 @@ export class GymBillingService {
                 plan: s.billingTemplatePlan ?? DEFAULT_TEMPLATES.plan,
             },
             defaultTemplates: DEFAULT_TEMPLATES,
+            templateVars: TEMPLATE_VARS,
             enabled: s.billingQueueEnabled,
             includePix: s.billingIncludePix,
             includePlans: s.billingIncludePlans,
