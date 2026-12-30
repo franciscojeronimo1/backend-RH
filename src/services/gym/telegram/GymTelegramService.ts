@@ -226,7 +226,7 @@ class GymTelegramService {
         const candidates = await prismaClient.gymSettings.findMany({
             where: {
                 telegramChatId: { not: null },
-                organization: { businessType: 'GYM' },
+                organization: { businessType: 'GYM', disabledAt: null },
                 ...(options.ignoreHour ? {} : { telegramDigestHour: hour }),
             },
             select: {

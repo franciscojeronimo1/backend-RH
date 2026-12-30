@@ -52,6 +52,10 @@ model Organization{
   businessType  BusinessType @default(STANDARD)
   // true = assinatura do sistema controlada manualmente (sem Stripe, sem tela de pagamento)
   billingExempt Boolean      @default(false)
+  // Preenchido quando o dono da plataforma desativa a empresa (dados preservados)
+  disabledAt    DateTime?
+  // Último uso do sistema por algum usuário da empresa (gravado no máximo 1x por hora)
+  lastAccessAt  DateTime?
 
   // Módulo Academia
   gymSettings       GymSettings?

@@ -141,7 +141,7 @@ class GymEvaluationService {
     /** Roda para todas as academias (businessType = GYM). Usado pelo agendador e pelo endpoint de cron. */
     async evaluateAll(options: { now?: Date; minIntervalMs?: number } = {}): Promise<EvaluationSummary[]> {
         const orgs = await prismaClient.organization.findMany({
-            where: { businessType: 'GYM' },
+            where: { businessType: 'GYM', disabledAt: null },
             select: { id: true },
         });
         const results: EvaluationSummary[] = [];

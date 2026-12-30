@@ -5,6 +5,8 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { passwordChangeData } from '../src/services/auth/passwordChange';
 import { canDeleteUser, canManageUser } from '../src/services/user/userAccess';
+import { confirmsName, hasLiveStripeSubscription } from '../src/services/platform/clientRules';
+import { shouldRecordAccess } from '../src/services/organization/organizationAccess';
 import { isSessionCurrent } from '../src/utils/generateToken';
 import {
     base32Encode,
@@ -53,6 +55,19 @@ test('troca de senha sempre aumenta a versão da sessão', async () => {
     const data = await passwordChangeData('nova-senha');
     assert.deepEqual(data.sessionVersion, { increment: 1 });
     assert.ok(await bcrypt.compare('nova-senha', data.password));
+});
+
+test('regras de exclusão e último acesso', () => {
+    assert.equal(hasLiveStripeSubscription(null), false);
+    assert.equal(hasLiveStripeSubscription({ stripeSubscriptionId: null, status: 'ACTIVE' }), false);
+    assert.equal(hasLiveStripeSubscription({ stripeSubscriptionId: 'sub_1', status: 'EXPIRED' }), true);
+    assert.equal(hasLiveStripeSubscription({ stripeSubscriptionId: 'sub_1', status: 'CANCELLED' }), false);
+    assert.equal(confirmsName(' Loja ', 'Loja'), true);
+    assert.equal(confirmsName('loja', 'Loja'), false);
+    const now = Date.now();
+    assert.equal(shouldRecordAccess(null, now), true);
+    assert.equal(shouldRecordAccess(new Date(now - 60_000), now), false);
+    assert.equal(shouldRecordAccess(new Date(now - 3_600_000), now), true);
 });
 
 // Vetor oficial da RFC 6238 (SHA-1), últimos 6 dígitos.

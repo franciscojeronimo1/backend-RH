@@ -1,9 +1,11 @@
 import bcrypt from 'bcrypt';
 import { prismaClient } from '../../config/prismaClient';
+import type { Prisma } from '../../../generated/prisma/client';
+import { CLIENTS_PAGE_SIZE, confirmsName, escapeLike, hasLiveStripeSubscription, type ListClientsQuery } from './clientRules';
 import { auditData, type PlatformActor } from './audit';
 import { sendInviteEmail } from './inviteEmail';
 import { newInvite } from './InviteService';
-import { normalizeEmail } from './PlatformAuthService';
+import { PlatformAuthService, normalizeEmail } from './PlatformAuthService';
 import { newOneTimeToken } from './platformCrypto';
 import { PlatformError } from './PlatformError';
 
@@ -31,7 +33,9 @@ const clientSelect = {
     businessType: true,
     billingExempt: true,
     createdAt: true,
-    subscription: { select: { plan: true, status: true } },
+    disabledAt: true,
+    lastAccessAt: true,
+    subscription: { select: { plan: true, status: true, stripeSubscriptionId: true } },
     _count: { select: { users: true } },
     users: {
         where: { role: 'ADMIN' as const },
@@ -47,7 +51,9 @@ type ClientRow = {
     businessType: 'GYM' | 'STANDARD';
     billingExempt: boolean;
     createdAt: Date;
-    subscription: { plan: string; status: string } | null;
+    disabledAt: Date | null;
+    lastAccessAt: Date | null;
+    subscription: { plan: string; status: string; stripeSubscriptionId: string | null } | null;
     _count: { users: number };
     users: { id: string; name: string; email: string; invite: { expiresAt: Date; sentAt: Date | null } | null }[];
 };
@@ -62,6 +68,9 @@ function toClient(org: ClientRow) {
         plan: org.subscription?.plan ?? 'FREE',
         subscriptionStatus: org.subscription?.status ?? null,
         createdAt: org.createdAt,
+        disabledAt: org.disabledAt,
+        lastAccessAt: org.lastAccessAt,
+        hasLiveStripe: hasLiveStripeSubscription(org.subscription),
         usersCount: org._count.users,
         owner: owner ? { name: owner.name, email: owner.email } : null,
         accessStatus: inviteStatus(owner?.invite ?? null),
@@ -69,10 +78,139 @@ function toClient(org: ClientRow) {
     };
 }
 
+const STRIPE_BLOCK = 'Este cliente ainda tem uma assinatura no Stripe. Cancele a assinatura antes de excluir.';
+
+function deletionBlock(org: ClientRow): string | null {
+    if (!org.disabledAt) return 'Desative o cliente antes de excluir.';
+    return hasLiveStripeSubscription(org.subscription) ? STRIPE_BLOCK : null;
+}
+
 export class PlatformClientService {
-    async list() {
-        const orgs = await prismaClient.organization.findMany({ select: clientSelect, orderBy: { createdAt: 'desc' } });
-        return orgs.map(toClient);
+    async list(query: ListClientsQuery = {}) {
+        const orderBy = [{ createdAt: 'desc' as const }, { id: 'asc' as const }];
+        // Sem parâmetros, mantém a resposta antiga enquanto o front novo não é publicado.
+        if (query.page === undefined) {
+            const orgs = await prismaClient.organization.findMany({ select: clientSelect, orderBy });
+            return { clients: orgs.map(toClient) };
+        }
+
+        const active: Prisma.OrganizationWhereInput = { disabledAt: null };
+        const disabled: Prisma.OrganizationWhereInput = { disabledAt: { not: null } };
+        const where: Prisma.OrganizationWhereInput = { ...(query.status === 'disabled' ? disabled : active) };
+        if (query.search) {
+            const match = { contains: escapeLike(query.search), mode: 'insensitive' as const };
+            where.OR = [{ name: match }, { users: { some: { role: 'ADMIN', OR: [{ name: match }, { email: match }] } } }];
+        }
+
+        const [total, activeCount, disabledCount, pendingCount] = await Promise.all([
+            prismaClient.organization.count({ where }),
+            prismaClient.organization.count({ where: active }),
+            prismaClient.organization.count({ where: disabled }),
+            prismaClient.organization.count({ where: { ...active, users: { some: { invite: { isNot: null } } } } }),
+        ]);
+        const totalPages = Math.max(1, Math.ceil(total / CLIENTS_PAGE_SIZE));
+        // Se o último item da página sumiu, volta para a página anterior.
+        const page = Math.min(query.page, totalPages);
+        const orgs = await prismaClient.organization.findMany({
+            where,
+            select: clientSelect,
+            orderBy,
+            skip: (page - 1) * CLIENTS_PAGE_SIZE,
+            take: CLIENTS_PAGE_SIZE,
+        });
+        return {
+            clients: orgs.map(toClient),
+            pagination: { page, totalPages, total, pageSize: CLIENTS_PAGE_SIZE },
+            summary: { active: activeCount, disabled: disabledCount, pending: pendingCount },
+        };
+    }
+
+    async setDisabled(actor: PlatformActor, id: string, disable: boolean) {
+        const org = await this.find(id);
+        await prismaClient.$transaction(async (tx) => {
+            const { count } = await tx.organization.updateMany({
+                where: { id, disabledAt: disable ? null : { not: null } },
+                data: { disabledAt: disable ? new Date() : null },
+            });
+            if (count !== 1) {
+                throw new PlatformError(disable ? 'Este cliente já está desativado.' : 'Este cliente já está ativo.', 409);
+            }
+            if (disable) {
+                // Derruba as sessões abertas; ao reativar, todos entram de novo.
+                await tx.user.updateMany({ where: { organizationId: id }, data: { sessionVersion: { increment: 1 } } });
+            }
+            await tx.platformAuditLog.create({
+                data: auditData(actor, disable ? 'CLIENT_DISABLED' : 'CLIENT_ENABLED', {
+                    organizationId: id,
+                    organizationName: org.name,
+                }),
+            });
+        });
+        return { client: await this.get(id) };
+    }
+
+    /** Mostra o que será apagado junto com a empresa. */
+    async deletionPreview(id: string) {
+        const org = await this.find(id);
+        const { _count: c } = await prismaClient.organization.findUniqueOrThrow({
+            where: { id },
+            select: {
+                _count: {
+                    select: {
+                        users: true, members: true, payments: true, gymExpenses: true, accessEvents: true,
+                        clients: true, booklets: true, products: true, stockEntries: true, stockExits: true,
+                    },
+                },
+            },
+        });
+        const items = [
+            { label: 'Usuários', count: c.users },
+            { label: 'Alunos', count: c.members },
+            { label: 'Pagamentos', count: c.payments },
+            { label: 'Despesas', count: c.gymExpenses },
+            { label: 'Registros de acesso', count: c.accessEvents },
+            { label: 'Clientes', count: c.clients },
+            { label: 'Carnês', count: c.booklets },
+            { label: 'Produtos', count: c.products },
+            { label: 'Movimentações de estoque', count: c.stockEntries + c.stockExits },
+        ].filter((item) => item.count > 0);
+        return { items, blockedReason: deletionBlock(org) };
+    }
+
+    async remove(actor: PlatformActor, id: string, input: { confirmName: string; code: string }) {
+        const org = await this.find(id);
+        const blocked = deletionBlock(org);
+        if (blocked) throw new PlatformError(blocked, 409);
+        if (!confirmsName(input.confirmName, org.name)) throw new PlatformError('O nome digitado não confere.');
+        await new PlatformAuthService().confirmAction(actor.id, input.code);
+
+        await prismaClient.$transaction(
+            async (tx) => {
+                // Trava a linha para ninguém reativar a empresa durante a exclusão.
+                const rows = await tx.$queryRaw<{ id: string }[]>`
+                    SELECT id FROM "Organization" WHERE id = ${id} AND "disabledAt" IS NOT NULL FOR UPDATE`;
+                if (rows.length === 0) throw new PlatformError('O cliente mudou. Atualize a lista e tente de novo.', 409);
+                const sub = await tx.subscription.findUnique({ where: { organizationId: id } });
+                if (hasLiveStripeSubscription(sub)) throw new PlatformError(STRIPE_BLOCK, 409);
+
+                await tx.organization.delete({ where: { id } });
+                await tx.platformAuditLog.create({
+                    data: auditData(actor, 'CLIENT_DELETED', {
+                        organizationId: id,
+                        organizationName: org.name,
+                        detail: org.users[0]?.email,
+                    }),
+                });
+            },
+            { timeout: 30000 }
+        );
+        return { message: 'Cliente excluído.' };
+    }
+
+    private async find(id: string) {
+        const org = await prismaClient.organization.findUnique({ where: { id }, select: clientSelect });
+        if (!org) throw new PlatformError('Cliente não encontrado.', 404);
+        return org;
     }
 
     async create(actor: PlatformActor, input: CreateClientInput) {
@@ -131,7 +269,7 @@ export class PlatformClientService {
 
     async resendInvite(actor: PlatformActor, organizationId: string) {
         const pending = await prismaClient.userInvite.findFirst({
-            where: { user: { organizationId } },
+            where: { user: { organizationId, organization: { disabledAt: null } } },
             include: { user: { include: { organization: { select: { id: true, name: true } } } } },
         });
         if (!pending) throw new PlatformError('Este cliente não tem convite pendente.', 409);

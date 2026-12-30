@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { prismaClient } from '../config/prismaClient';
 import { isSessionCurrent } from '../utils/generateToken';
+import { ORGANIZATION_DISABLED_MESSAGE, recordAccess } from '../services/organization/organizationAccess';
 
 /**
  * Middleware para garantir que o usuário tenha uma organização
@@ -25,12 +26,16 @@ export const tenantMiddleware = async (
                 role: true,
                 sessionVersion: true,
                 organizationId: true,
-                organization: { select: { businessType: true, billingExempt: true } },
+                organization: { select: { businessType: true, billingExempt: true, disabledAt: true, lastAccessAt: true } },
             },
         });
 
         if (!user) {
             return res.status(404).json({ error: 'Usuário não encontrado' });
+        }
+
+        if (user.organization?.disabledAt) {
+            return res.status(401).json({ error: ORGANIZATION_DISABLED_MESSAGE, code: 'ORGANIZATION_DISABLED' });
         }
 
         // A senha mudou depois que este token foi emitido
@@ -46,6 +51,8 @@ export const tenantMiddleware = async (
                 error: 'Usuário não está vinculado a uma organização. Crie ou entre em uma organização primeiro.' 
             });
         }
+
+        await recordAccess(user.organizationId, user.organization?.lastAccessAt ?? null);
 
         // Adicionar organizationId ao request
         req.user.organizationId = user.organizationId;

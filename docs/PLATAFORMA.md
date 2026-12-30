@@ -36,6 +36,14 @@ Para desativar sem apagar: `UPDATE "PlatformAdmin" SET active = false WHERE emai
 - O envio usa `RESEND_API_KEY`, `RESEND_FROM` e `FRONTEND_URL`.
 - Academias usam cobrança manual, porque o painel delas não tem tela de pagamento.
 
+## Desativar e excluir
+- Desativar (`Organization.disabledAt`) preserva os dados, derruba as sessões e bloqueia login, convite,
+  catracas e rotinas automáticas. Não cancela assinatura no Stripe. Webhooks de pagamento continuam sendo gravados.
+- Excluir exige cliente desativado, nome da empresa, código novo do autenticador e nenhuma assinatura no Stripe.
+  A exclusão apaga todos os dados da empresa e fica no histórico.
+- `Organization.lastAccessAt` é gravado no máximo uma vez por hora.
+- `GET /platform/clients?page=1&search=&status=active|disabled` devolve 20 clientes por página.
+
 ## Isolamento entre empresas
 - Cada usuário acessa a própria conta. O ADMIN acessa apenas os STAFF que criou na mesma empresa.
 - O papel (`role`) é lido do banco a cada requisição pelo `tenantMiddleware`.

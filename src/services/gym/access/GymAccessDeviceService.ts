@@ -110,7 +110,7 @@ class GymAccessDeviceService {
     async resolveByToken(token: string) {
         const hash = hashAgentToken(token);
         const device = await prismaClient.accessDevice.findFirst({
-            where: { apiKeyHash: hash, active: true },
+            where: { apiKeyHash: hash, active: true, organization: { disabledAt: null } },
         });
         if (!device) throw new GymError('Token do agente inválido', 401, 'INVALID_AGENT_TOKEN');
         return device;

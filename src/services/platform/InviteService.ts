@@ -1,5 +1,6 @@
 import { passwordChangeData } from '../auth/passwordChange';
 import { prismaClient } from '../../config/prismaClient';
+import { ORGANIZATION_DISABLED_MESSAGE } from '../organization/organizationAccess';
 import { auditData } from './audit';
 import { INVITE_TTL_HOURS } from './inviteEmail';
 import { hashToken, newOneTimeToken } from './platformCrypto';
@@ -23,10 +24,11 @@ export class InviteService {
         const invite = await prismaClient.userInvite.findUnique({
             where: { tokenHash: hashToken(token) },
             include: {
-                user: { select: { id: true, name: true, email: true, organization: { select: { id: true, name: true } } } },
+                user: { select: { id: true, name: true, email: true, organization: { select: { id: true, name: true, disabledAt: true } } } },
             },
         });
         if (!invite || invite.expiresAt.getTime() < Date.now()) throw invalidInvite();
+        if (invite.user.organization.disabledAt) throw new PlatformError(ORGANIZATION_DISABLED_MESSAGE, 403);
         return invite;
     }
 

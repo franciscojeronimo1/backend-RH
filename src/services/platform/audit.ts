@@ -7,7 +7,10 @@ export type PlatformAction =
     | 'CLIENT_CREATED'
     | 'INVITE_RESENT'
     | 'INVITE_EMAIL_FAILED'
-    | 'INVITE_ACCEPTED';
+    | 'INVITE_ACCEPTED'
+    | 'CLIENT_DISABLED'
+    | 'CLIENT_ENABLED'
+    | 'CLIENT_DELETED';
 
 export interface PlatformActor {
     id: string;

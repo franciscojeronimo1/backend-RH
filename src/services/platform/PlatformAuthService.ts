@@ -140,6 +140,38 @@ export class PlatformAuthService {
             throw invalidLogin();
         }
 
+        const ok = await this.checkSecondFactor({ ...admin, totpSecret: admin.totpSecret }, code, {
+            passwordCheck: () => bcrypt.compare(password, admin.passwordHash!),
+            data: { lastLoginAt: new Date() },
+        });
+        if (!ok) throw invalidLogin();
+        await prismaClient.platformAuditLog.create({ data: auditData(admin, 'LOGIN') });
+        return session(admin);
+    }
+
+    /** Pede um código novo antes de uma ação irreversível. Erros contam para o mesmo bloqueio do login. */
+    async confirmAction(adminId: string, code: string): Promise<void> {
+        const admin = await prismaClient.platformAdmin.findUnique({ where: { id: adminId } });
+        if (!admin || !admin.active || !admin.totpSecret) throw new PlatformError('Sua sessão expirou. Entre novamente.', 401);
+        const ok = await this.checkSecondFactor({ ...admin, totpSecret: admin.totpSecret }, code, { data: {} });
+        // 400: um 401 faria o painel encerrar a sessão.
+        if (!ok) throw new PlatformError('Código inválido ou já usado. Aguarde o próximo código do autenticador.');
+    }
+
+    private async checkSecondFactor(
+        admin: {
+            id: string;
+            email: string;
+            totpSecret: string;
+            totpLastStep: number | null;
+            sessionVersion: number;
+            failedAttempts: number;
+            lockedUntil: Date | null;
+            updatedAt: Date;
+        },
+        code: string,
+        options: { passwordCheck?: () => Promise<boolean>; data: { lastLoginAt?: Date } }
+    ): Promise<boolean> {
         const now = new Date();
         if (admin.lockedUntil && admin.lockedUntil > now) throw locked();
         if (admin.lockedUntil) {
@@ -170,7 +202,7 @@ export class PlatformAuthService {
         });
         if (reserved.count !== 1) throw locked();
 
-        const passwordOk = await bcrypt.compare(password, admin.passwordHash);
+        const passwordOk = options.passwordCheck ? await options.passwordCheck() : true;
         const step = passwordOk ? verifyTotp(secret, code, admin.totpLastStep) : null;
 
         if (step !== null) {
@@ -182,12 +214,9 @@ export class PlatformAuthService {
                     sessionVersion: admin.sessionVersion,
                     OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }],
                 },
-                data: { totpLastStep: step, failedAttempts: 0, lockedUntil: null, lastLoginAt: now },
+                data: { ...options.data, totpLastStep: step, failedAttempts: 0, lockedUntil: null },
             });
-            if (count === 1) {
-                await prismaClient.platformAuditLog.create({ data: auditData(admin, 'LOGIN') });
-                return session(admin);
-            }
+            if (count === 1) return true;
         }
 
         const lock = await prismaClient.platformAdmin.updateMany({
@@ -198,7 +227,7 @@ export class PlatformAuthService {
             await prismaClient.platformAuditLog.create({ data: auditData(admin, 'LOGIN_LOCKED') });
             throw locked();
         }
-        throw invalidLogin();
+        return false;
     }
 
     /** Confere no banco, a cada requisição, se a conta segue ativa e a sessão não foi revogada. */

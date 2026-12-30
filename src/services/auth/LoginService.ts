@@ -1,6 +1,7 @@
 import bcrypt from 'bcrypt';
 import { prismaClient } from '../../config/prismaClient';
 import { generateToken } from '../../utils/generateToken';
+import { OrganizationDisabledError, recordAccess } from '../organization/organizationAccess';
 
 class LoginService {
     async execute(email: string, password: string) {
@@ -43,8 +44,14 @@ class LoginService {
                 id: true,
                 name: true,
                 businessType: true,
+                disabledAt: true,
+                lastAccessAt: true,
             },
         }) : null;
+
+        // Só informa a desativação depois de conferir a senha.
+        if (organization?.disabledAt) throw new OrganizationDisabledError();
+        if (organization) await recordAccess(organization.id, organization.lastAccessAt);
 
         const token = generateToken({
             id: user.id,

@@ -26,5 +26,12 @@ export const createPlatformClientSchema = body({
     billing: z.enum(['MANUAL', 'STRIPE']),
 });
 
+export const listPlatformClientsSchema = z.object({
+    page: z.coerce.number().int().min(1).max(100000).optional(),
+    search: z.string().trim().max(100).optional(),
+    status: z.enum(['active', 'disabled']).optional(),
+});
+export const deletePlatformClientSchema = body({ confirmName: z.string().min(1).max(500), code });
+
 export const inviteTokenSchema = body({ token });
 export const acceptInviteSchema = body({ token, password: password(8) });
