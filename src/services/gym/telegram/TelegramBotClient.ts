@@ -15,7 +15,7 @@ export function isTelegramConfigured(): boolean {
 }
 
 export function telegramBotUsername(): string | null {
-    const u = process.env.ELEGRAM_BOT_USERNAME?.trim().replace(/^@/, '');
+    const u = process.env.TELEGRAM_BOT_USERNAM?.trim().replace(/^@/, '');
     return u || null;
 }
 
